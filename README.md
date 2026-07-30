@@ -89,4 +89,4 @@ npm run electron:build:win
 - Nên kết nối máy in hóa đơn (khổ 80mm hoặc 58mm) và đặt làm máy in mặc định để tính năng In hóa đơn hoạt động tốt nhất.
 
 ---
-*Phát triển bởi đội ngũ EZPOS. Cảm ơn bạn đã sử dụng!*
+*Phát triển bởi đội ngũ EZ Manager. Cảm ơn bạn đã sử dụng!*
