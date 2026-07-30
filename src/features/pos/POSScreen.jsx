@@ -486,7 +486,7 @@ export default function POSScreen({ isActive = true }) {
                  : item.price;
     }
     
-    if (isCredit && customer && customer.specialPrices && customer.specialPrices[item.id] && customer.specialPrices[item.id][sellMode] !== undefined) {
+    if (customer && customer.specialPrices && customer.specialPrices[item.id] && customer.specialPrices[item.id][sellMode] !== undefined) {
       basePrice = customer.specialPrices[item.id][sellMode];
     } else if (item.quantityDiscounts && item.quantityDiscounts.length > 0) {
       const quantity = parseFloat(item.qty) || 0;
