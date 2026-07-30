@@ -45,11 +45,18 @@ export default function PaymentModal({ isOpen, onClose, onSuccess, selectedCusto
     try {
       await db.transaction('rw', [db.customers, db.customerTransactions, db.shifts], async () => {
         const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'manager';
+        let activeShiftId = null;
         if (!isAdmin) {
           if (!currentShift?.id) throw new Error('Vui lòng mở ca trước khi thu nợ.');
           const liveShift = await db.shifts.get(currentShift.id);
           if (!liveShift || liveShift.status !== 'active') {
             throw new Error('Ca làm việc đã kết thúc. Vui lòng mở ca mới trước khi thu nợ.');
+          }
+          activeShiftId = liveShift.id;
+        } else if (currentShift?.id) {
+          const liveShift = await db.shifts.get(currentShift.id);
+          if (liveShift && liveShift.status === 'active') {
+            activeShiftId = liveShift.id;
           }
         }
 
@@ -71,7 +78,7 @@ export default function PaymentModal({ isOpen, onClose, onSuccess, selectedCusto
           note: 'Thanh toán nợ',
           paymentMethod,
           userId: currentUser?.id,
-          shiftId: liveShift.id,
+          shiftId: activeShiftId,
           previousDebt,
           remainingDebt: newDebt
         });
