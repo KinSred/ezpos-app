@@ -447,11 +447,11 @@ export default function CheckoutConfirmationModal({
                               <div 
                                 onClick={() => {
                                   setEditingCartId(item.cartId);
-                                  setEditingType('price');
-                                  setEditPriceVal(item.customPrice !== undefined ? item.customPrice.toString() : appliedPrice.toString());
+                                  setEditingType('discount');
+                                  setEditPriceVal(item.customDiscount !== undefined ? item.customDiscount.toString() : '');
                                 }}
-                                className="text-xs text-slate-500 dark:text-slate-400 font-mono font-medium bg-slate-50 dark:bg-slate-900/50 inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-100 dark:border-slate-800 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-sky-500 transition-colors"
-                                title="Click để sửa giá bán"
+                                className="text-xs text-slate-500 dark:text-slate-400 font-mono font-medium bg-slate-50 dark:bg-slate-900/50 inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-100 dark:border-slate-800 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-rose-500 transition-colors"
+                                title="Click để sửa chiết khấu"
                               >
                                 {appliedPrice !== originalPrice && (
                                   <span className="line-through text-slate-400 mr-1">{formatPrice(originalPrice)}</span>
@@ -462,10 +462,29 @@ export default function CheckoutConfirmationModal({
                                 <span className="text-slate-700 dark:text-slate-300 font-bold">{item.qty}</span>
                                 <span className="pl-0.5">{unitLabel}</span>
                               </div>
-                              {item.customPrice !== undefined && (
-                                <span className="text-[9px] bg-sky-100 dark:bg-sky-500/25 text-sky-700 dark:text-sky-300 px-1.5 py-0.5 rounded font-extrabold tracking-wider border border-sky-300/25">
-                                  Sửa giá
+                              {item.customPrice !== undefined ? (
+                                <span 
+                                  onClick={() => {
+                                    setEditingCartId(item.cartId);
+                                    setEditingType('price');
+                                    setEditPriceVal(item.customPrice.toString());
+                                  }}
+                                  className="text-[10px] bg-sky-100 dark:bg-sky-500/25 text-sky-700 dark:text-sky-300 px-2 py-1 rounded font-extrabold tracking-wider border border-sky-300/25 cursor-pointer hover:bg-sky-200"
+                                >
+                                  Đã sửa giá
                                 </span>
+                              ) : (
+                                <button
+                                  onClick={() => {
+                                    setEditingCartId(item.cartId);
+                                    setEditingType('price');
+                                    setEditPriceVal(appliedPrice.toString());
+                                  }}
+                                  className="text-[10px] bg-sky-50 dark:bg-sky-900/30 text-sky-600 dark:text-sky-400 px-2 py-1 rounded font-bold border border-sky-200/50 dark:border-sky-700/50 hover:bg-sky-100 transition-colors"
+                                  title="Sửa giá bán"
+                                >
+                                  Sửa giá
+                                </button>
                               )}
                               {item.customDiscount !== undefined && item.customDiscount > 0 && (
                                 <span 
