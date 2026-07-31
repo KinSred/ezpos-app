@@ -16,6 +16,7 @@ export default function CartColumn({
   finalAmount,
   discount,
   discountType,
+  onCheckout,
   activePromotions = [],
   onUpdateCustomDiscount,
   onUpdateCustomPrice,
