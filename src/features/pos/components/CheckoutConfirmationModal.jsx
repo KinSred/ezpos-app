@@ -52,6 +52,7 @@ export default function CheckoutConfirmationModal({
   const cashInputRef = useRef(null);
 
   const [editingCartId, setEditingCartId] = useState(null);
+  const [editingType, setEditingType] = useState(null); // 'price' or 'discount'
   const [editPriceVal, setEditPriceVal] = useState('');
 
   const adjustPriceShorthand = (priceStr) => {
@@ -64,15 +65,15 @@ export default function CheckoutConfirmationModal({
 
 
 
-  const handleSaveCustomPrice = (cartId, valueStr) => {
-    if (valueStr === '') {
-      onUpdateCustomPrice(cartId, '');
+  const handleSaveCustomValue = (cartId, valueStr, type) => {
+    const val = valueStr === '' ? '' : adjustPriceShorthand(valueStr.replace(/[^0-9]/g, ''));
+    if (type === 'price') {
+      onUpdateCustomPrice(cartId, val);
     } else {
-      const clean = valueStr.replace(/[^0-9]/g, '');
-      const adjusted = adjustPriceShorthand(clean);
-      onUpdateCustomPrice(cartId, adjusted);
+      onUpdateCustomDiscount(cartId, val);
     }
     setEditingCartId(null);
+    setEditingType(null);
   };
 
   // Price formatting
@@ -407,10 +408,12 @@ export default function CheckoutConfirmationModal({
                           </p>
                           {editingCartId === item.cartId ? (
                             <div 
-                              className="flex items-center gap-2 mt-2 bg-rose-50/50 dark:bg-rose-950/10 p-2 rounded-xl border border-rose-200/50 dark:border-rose-900/30 w-fit"
+                              className={`flex items-center gap-2 mt-2 p-2 rounded-xl border w-fit ${editingType === 'price' ? 'bg-sky-50/50 dark:bg-sky-950/10 border-sky-200/50 dark:border-sky-900/30' : 'bg-rose-50/50 dark:bg-rose-950/10 border-rose-200/50 dark:border-rose-900/30'}`}
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <span className="text-xs font-bold text-rose-600 dark:text-rose-400">Giảm giá/cái:</span>
+                              <span className={`text-xs font-bold ${editingType === 'price' ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                                {editingType === 'price' ? 'Giá:' : 'Giảm/cái:'}
+                              </span>
                               <input
                                 type="text"
                                 value={formatNumberWithCommas(editPriceVal)}
@@ -419,19 +422,20 @@ export default function CheckoutConfirmationModal({
                                   const parsed = clean ? parseInt(clean, 10).toString() : '';
                                   setEditPriceVal(parsed);
                                 }}
-                                onBlur={() => handleSaveCustomPrice(item.cartId, editPriceVal)}
+                                onBlur={() => handleSaveCustomValue(item.cartId, editPriceVal, editingType)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') {
                                     e.preventDefault();
                                     e.stopPropagation();
-                                    handleSaveCustomPrice(item.cartId, editPriceVal);
+                                    handleSaveCustomValue(item.cartId, editPriceVal, editingType);
                                   } else if (e.key === 'Escape') {
                                     e.preventDefault();
                                     e.stopPropagation();
                                     setEditingCartId(null);
+                                    setEditingType(null);
                                   }
                                 }}
-                                className="w-24 px-2.5 py-1 text-xs font-black text-rose-600 bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-700 rounded-lg text-right focus:outline-none focus:ring-1 focus:ring-rose-500"
+                                className={`w-24 px-2.5 py-1 text-xs font-black bg-white dark:bg-slate-900 rounded-lg text-right focus:outline-none focus:ring-1 ${editingType === 'price' ? 'text-sky-600 border-sky-300 dark:border-sky-700 focus:ring-sky-500' : 'text-rose-600 border-rose-300 dark:border-rose-700 focus:ring-rose-500'}`}
                                 placeholder="Gõ số tiền..."
                                 autoFocus
                                 onFocus={(e) => e.target.select()}
@@ -443,12 +447,13 @@ export default function CheckoutConfirmationModal({
                               <div 
                                 onClick={() => {
                                   setEditingCartId(item.cartId);
-                                  setEditPriceVal(item.customDiscount !== undefined ? item.customDiscount.toString() : '');
+                                  setEditingType('price');
+                                  setEditPriceVal(item.customPrice !== undefined ? item.customPrice.toString() : appliedPrice.toString());
                                 }}
                                 className="text-xs text-slate-500 dark:text-slate-400 font-mono font-medium bg-slate-50 dark:bg-slate-900/50 inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-100 dark:border-slate-800 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-sky-500 transition-colors"
-                                title="Click để sửa chiết khấu"
+                                title="Click để sửa giá bán"
                               >
-                                {appliedPrice < originalPrice && (
+                                {appliedPrice !== originalPrice && (
                                   <span className="line-through text-slate-400 mr-1">{formatPrice(originalPrice)}</span>
                                 )}
                                 <span>{formatPrice(appliedPrice)}</span>
@@ -457,8 +462,20 @@ export default function CheckoutConfirmationModal({
                                 <span className="text-slate-700 dark:text-slate-300 font-bold">{item.qty}</span>
                                 <span className="pl-0.5">{unitLabel}</span>
                               </div>
+                              {item.customPrice !== undefined && (
+                                <span className="text-[9px] bg-sky-100 dark:bg-sky-500/25 text-sky-700 dark:text-sky-300 px-1.5 py-0.5 rounded font-extrabold tracking-wider border border-sky-300/25">
+                                  Sửa giá
+                                </span>
+                              )}
                               {item.customDiscount !== undefined && item.customDiscount > 0 && (
-                                <span className="text-[9px] bg-rose-100 dark:bg-rose-500/25 text-rose-700 dark:text-rose-300 px-1.5 py-0.5 rounded font-extrabold tracking-wider border border-rose-300/25">
+                                <span 
+                                  onClick={() => {
+                                    setEditingCartId(item.cartId);
+                                    setEditingType('discount');
+                                    setEditPriceVal(item.customDiscount.toString());
+                                  }}
+                                  className="text-[9px] bg-rose-100 dark:bg-rose-500/25 text-rose-700 dark:text-rose-300 px-1.5 py-0.5 rounded font-extrabold tracking-wider border border-rose-300/25 cursor-pointer hover:bg-rose-200"
+                                >
                                   Giảm {formatPrice(item.customDiscount)}
                                 </span>
                               )}

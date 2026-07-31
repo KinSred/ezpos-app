@@ -442,11 +442,13 @@ export default function POSScreen({ isActive = true }) {
         return newArray;
       } else {
         const newArray = [...prev];
-        newArray[oldItemIndex] = {
+        const newItem = {
           ...oldItem,
           sellMode: newSellMode,
           cartId: newCartId
         };
+        delete newItem.customPrice;
+        newArray[oldItemIndex] = newItem;
         return newArray;
       }
     });
@@ -465,6 +467,15 @@ export default function POSScreen({ isActive = true }) {
     setCartItems(prev => prev.map(item => {
       if (item.cartId === cartId) {
         return { ...item, customDiscount: customDiscount === '' ? undefined : parseFloat(customDiscount) };
+      }
+      return item;
+    }));
+  };
+
+  const setCartItemCustomPrice = (cartId, customPrice) => {
+    setCartItems(prev => prev.map(item => {
+      if (item.cartId === cartId) {
+        return { ...item, customPrice: customPrice === '' ? undefined : parseFloat(customPrice) };
       }
       return item;
     }));
@@ -496,6 +507,10 @@ export default function POSScreen({ isActive = true }) {
       if (applicableDiscount && applicableDiscount.price < basePrice) {
         basePrice = applicableDiscount.price;
       }
+    }
+
+    if (item.customPrice !== undefined) {
+      basePrice = item.customPrice;
     }
 
     // Apply manual custom discount if set
@@ -902,7 +917,8 @@ export default function POSScreen({ isActive = true }) {
               discountType={discountType}
               onCheckout={() => setShowConfirmModal(true)}
               activePromotions={activePromotions}
-              onUpdateCustomPrice={setCartItemCustomDiscount}
+              onUpdateCustomDiscount={setCartItemCustomDiscount}
+              onUpdateCustomPrice={setCartItemCustomPrice}
               onUpdateSellMode={updateCartItemSellMode}
               cartTabs={cartTabs}
               activeTabId={activeTabId}
@@ -960,7 +976,8 @@ export default function POSScreen({ isActive = true }) {
             getEffectiveTaxRate={getEffectiveTaxRate}
             totalTaxAmount={totalTaxAmount}
             onRemoveItem={removeCartItem}
-            onUpdateCustomPrice={setCartItemCustomDiscount}
+            onUpdateCustomDiscount={setCartItemCustomDiscount}
+            onUpdateCustomPrice={setCartItemCustomPrice}
             showShortcuts={showShortcuts}
             isProcessing={isCheckoutProcessing}
           />

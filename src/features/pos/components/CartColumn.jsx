@@ -16,8 +16,8 @@ export default function CartColumn({
   finalAmount,
   discount,
   discountType,
-  onCheckout,
   activePromotions = [],
+  onUpdateCustomDiscount,
   onUpdateCustomPrice,
   onUpdateSellMode,
   cartTabs = [],
@@ -29,6 +29,7 @@ export default function CartColumn({
   hideStockEnabled = false
 }) {
   const [editingCartId, setEditingCartId] = useState(null);
+  const [editingType, setEditingType] = useState(null); // 'price' or 'discount'
   const [editPriceVal, setEditPriceVal] = useState('');
 
   const formatPrice = (price) => {
@@ -50,15 +51,15 @@ export default function CartColumn({
     return val.toString();
   };
 
-  const handleSaveCustomPrice = (cartId, valueStr) => {
-    if (valueStr === '') {
-      onUpdateCustomPrice(cartId, '');
+  const handleSaveCustomValue = (cartId, valueStr, type) => {
+    const val = valueStr === '' ? '' : adjustPriceShorthand(valueStr.replace(/[^0-9]/g, ''));
+    if (type === 'price') {
+      onUpdateCustomPrice(cartId, val);
     } else {
-      const clean = valueStr.replace(/[^0-9]/g, '');
-      const adjusted = adjustPriceShorthand(clean);
-      onUpdateCustomPrice(cartId, adjusted);
+      onUpdateCustomDiscount(cartId, val);
     }
     setEditingCartId(null);
+    setEditingType(null);
   };
 
 
@@ -296,10 +297,12 @@ export default function CartColumn({
                         <div className="text-right flex flex-col justify-end">
                           {editingCartId === item.cartId ? (
                             <div 
-                              className="flex items-center gap-2 glass-input border-rose-200/50 p-2 rounded-xl w-fit"
+                              className={`flex items-center gap-2 glass-input p-2 rounded-xl w-fit ${editingType === 'price' ? 'border-sky-200/50' : 'border-rose-200/50'}`}
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <span className="text-xs font-bold text-rose-600 dark:text-rose-400">Giảm/cái:</span>
+                              <span className={`text-xs font-bold ${editingType === 'price' ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                                {editingType === 'price' ? 'Giá mới:' : 'Giảm/cái:'}
+                              </span>
                               <input
                                 type="text"
                                 value={formatNumberWithCommas(editPriceVal)}
@@ -308,19 +311,20 @@ export default function CartColumn({
                                   const parsed = clean ? parseInt(clean, 10).toString() : '';
                                   setEditPriceVal(parsed);
                                 }}
-                                onBlur={() => handleSaveCustomPrice(item.cartId, editPriceVal)}
+                                onBlur={() => handleSaveCustomValue(item.cartId, editPriceVal, editingType)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') {
                                     e.preventDefault();
                                     e.stopPropagation();
-                                    handleSaveCustomPrice(item.cartId, editPriceVal);
+                                    handleSaveCustomValue(item.cartId, editPriceVal, editingType);
                                   } else if (e.key === 'Escape') {
                                     e.preventDefault();
                                     e.stopPropagation();
                                     setEditingCartId(null);
+                                    setEditingType(null);
                                   }
                                 }}
-                                className="w-24 px-2.5 py-1 text-xs font-black text-rose-600 bg-white dark:bg-slate-900 border border-rose-350 dark:border-rose-700 rounded-lg text-right focus:outline-none focus:ring-1 focus:ring-rose-500"
+                                className={`w-24 px-2.5 py-1 text-xs font-black bg-white dark:bg-slate-900 rounded-lg text-right focus:outline-none focus:ring-1 ${editingType === 'price' ? 'text-sky-600 border border-sky-350 dark:border-sky-700 focus:ring-sky-500' : 'text-rose-600 border border-rose-350 dark:border-rose-700 focus:ring-rose-500'}`}
                                 placeholder="Nhập..."
                                 autoFocus
                                 onFocus={(e) => e.target.select()}
@@ -334,21 +338,50 @@ export default function CartColumn({
                                   {formatPrice(originalPrice)}
                                 </span>
                               )}
+                              {item.customPrice !== undefined && (
+                                <span className="text-[10px] glass-panel text-sky-700 dark:text-sky-300 px-1.5 py-0.5 rounded font-extrabold tracking-wider">
+                                  Sửa giá
+                                </span>
+                              )}
                               {item.customDiscount !== undefined && item.customDiscount > 0 && (
-                                <span className="text-[10px] glass-panel text-rose-700 dark:text-rose-300 px-1.5 py-0.5 rounded font-extrabold tracking-wider">
+                                <span 
+                                  onClick={() => {
+                                    setEditingCartId(item.cartId);
+                                    setEditingType('discount');
+                                    setEditPriceVal(item.customDiscount.toString());
+                                  }}
+                                  className="text-[10px] glass-panel text-rose-700 dark:text-rose-300 px-1.5 py-0.5 rounded font-extrabold tracking-wider cursor-pointer hover:bg-rose-100"
+                                  title="Sửa chiết khấu"
+                                >
                                   Giảm {formatPrice(item.customDiscount)}
                                 </span>
+                              )}
+                              {/* Discount Button for items with no discount yet */}
+                              {(!item.customDiscount || item.customDiscount === 0) && (
+                                <button
+                                  onClick={() => {
+                                    setEditingCartId(item.cartId);
+                                    setEditingType('discount');
+                                    setEditPriceVal('');
+                                  }}
+                                  className="text-[10px] text-slate-400 hover:text-rose-500 glass-button px-1.5 py-0.5 rounded transition-colors flex items-center gap-1"
+                                  title="Thêm chiết khấu"
+                                >
+                                  <Gift size={10} />
+                                </button>
                               )}
                               <div 
                                 onClick={() => {
                                   setEditingCartId(item.cartId);
-                                  setEditPriceVal(item.customDiscount !== undefined ? item.customDiscount.toString() : '');
+                                  setEditingType('price');
+                                  setEditPriceVal(item.customPrice !== undefined ? item.customPrice.toString() : appliedPrice.toString());
                                 }}
-                                className="text-lg font-bold text-slate-500 dark:text-slate-400 cursor-pointer hover:text-sky-500 flex items-center gap-1.5"
-                                title="Sửa chiết khấu sản phẩm"
+                                className="text-lg font-bold text-slate-700 dark:text-slate-200 cursor-pointer hover:text-sky-500 flex items-center gap-1.5 glass-panel px-2.5 py-1 rounded-xl"
+                                title="Sửa giá bán sản phẩm"
                               >
-                                {formatPrice(appliedPrice)} <span className="text-sm font-normal">/{unitLabel}</span>
-                                <Edit2 size={12} className="opacity-45" />
+                                {formatPrice(appliedPrice)} 
+                                <Edit2 size={12} className="opacity-45 text-slate-400" />
+                                <span className="text-sm font-normal text-slate-500">× {item.qty} {unitLabel}</span>
                               </div>
                             </div>
                           )}
