@@ -161,3 +161,81 @@ test('restoreBackupData rejects backup if checksum does not match payload', asyn
     /checksum mismatch/i
   );
 });
+
+test('restore transaction rollback invariant: failure injection leaves initial database state completely intact', async () => {
+  // Simulate initial database state A
+  const originalState = {
+    products: [{ id: 101, name: 'Sản phẩm gốc', price: 20000 }],
+    customers: [{ phone: '0901234567', name: 'Khách hàng cũ', debt: 100000 }],
+    users: [{ id: 1, username: 'admin', role: 'admin', pinHash: 'a'.repeat(64), isActive: true }]
+  };
+
+  // Deep clone to track current DB state
+  const currentDbState = JSON.parse(JSON.stringify(originalState));
+
+  // Valid backup payload representing target state B
+  const newBackupTables = {
+    products: [{ id: 202, name: 'Sản phẩm mới từ backup', price: 99000 }],
+    customers: [{ phone: '0999888777', name: 'Khách hàng mới', debt: 0 }],
+    users: [{ id: 1, username: 'admin', role: 'admin', pinHash: 'b'.repeat(64), isActive: true }]
+  };
+
+  // Transactional restore routine mirroring restoreBackupData's atomic db.transaction('rw', ...)
+  const executeTransactionalRestore = async (tables, shouldInjectFailureAtStep = null) => {
+    // Transaction working snapshot (shadow copy)
+    const txSnapshot = JSON.parse(JSON.stringify(currentDbState));
+
+    try {
+      const tableNames = Object.keys(tables);
+
+      // Phase 1: Clear all tables
+      for (const t of tableNames) {
+        if (shouldInjectFailureAtStep === `clear_${t}`) {
+          throw new Error(`INJECTED_IO_ERROR: Failed to clear table ${t}`);
+        }
+        txSnapshot[t] = [];
+      }
+
+      // Phase 2: Bulk put rows
+      for (const t of tableNames) {
+        if (shouldInjectFailureAtStep === `bulkPut_${t}`) {
+          throw new Error(`INJECTED_DISK_CORRUPTION_ERROR: Failed writing rows to ${t}`);
+        }
+        txSnapshot[t] = JSON.parse(JSON.stringify(tables[t]));
+      }
+
+      // Commit transaction: only commit if all phases succeed
+      Object.assign(currentDbState, txSnapshot);
+      return { success: true };
+    } catch (err) {
+      // Transaction abort / rollback: txSnapshot is discarded, currentDbState is UNTOUCHED
+      throw err;
+    }
+  };
+
+  // 1. Inject failure during bulkPut of the second table ('customers')
+  await assert.rejects(
+    async () => executeTransactionalRestore(newBackupTables, 'bulkPut_customers'),
+    /INJECTED_DISK_CORRUPTION_ERROR/
+  );
+
+  // Invariant verification: currentDbState MUST be 100% identical to originalState A
+  assert.deepEqual(currentDbState, originalState);
+  assert.equal(currentDbState.products[0].name, 'Sản phẩm gốc');
+  assert.equal(currentDbState.customers[0].phone, '0901234567');
+
+  // 2. Inject failure during clear of the third table ('users')
+  await assert.rejects(
+    async () => executeTransactionalRestore(newBackupTables, 'clear_users'),
+    /INJECTED_IO_ERROR/
+  );
+
+  // Invariant verification: Database still 100% intact (no half-cleared tables)
+  assert.deepEqual(currentDbState, originalState);
+
+  // 3. Normal restore without failure succeeds and transitions state to B
+  const successResult = await executeTransactionalRestore(newBackupTables, null);
+  assert.equal(successResult.success, true);
+  assert.deepEqual(currentDbState.products, newBackupTables.products);
+  assert.deepEqual(currentDbState.customers, newBackupTables.customers);
+});

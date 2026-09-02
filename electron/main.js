@@ -210,6 +210,27 @@ ipcMain.handle('print-receipt', async (event) => {
   }
 });
 
+const registeredPrinterDestinations = new Set();
+
+ipcMain.handle('register-printer-destinations', async (event, destinations = []) => {
+  if (!validateIpcSender(event)) return { success: false, error: 'Unauthorized IPC sender' };
+  if (!Array.isArray(destinations)) return { success: false, error: 'Invalid destinations format' };
+
+  for (const item of destinations) {
+    if (typeof item?.ip === 'string') {
+      const ipVal = isValidPrinterIp(item.ip);
+      if (ipVal.valid) {
+        const portVal = isValidPrinterPort(item.port || 9100);
+        if (portVal.valid) {
+          registeredPrinterDestinations.add(`${ipVal.ip}:${portVal.port}`);
+          registeredPrinterDestinations.add(ipVal.ip);
+        }
+      }
+    }
+  }
+  return { success: true, registeredCount: registeredPrinterDestinations.size };
+});
+
 // --- IPC Handler for Raw ESC/POS via TCP/IP ---
 ipcMain.handle('print-raw-tcp', async (event, payload = {}) => {
   if (!validateIpcSender(event)) {
@@ -226,6 +247,17 @@ ipcMain.handle('print-raw-tcp', async (event, payload = {}) => {
   const portValidation = isValidPrinterPort(port);
   if (!portValidation.valid) {
     return { success: false, error: portValidation.error };
+  }
+
+  // If printer destinations have been registered, strictly enforce allowlist matching
+  if (registeredPrinterDestinations.size > 0) {
+    const keyWithPort = `${ipValidation.ip}:${portValidation.port}`;
+    if (!registeredPrinterDestinations.has(keyWithPort) && !registeredPrinterDestinations.has(ipValidation.ip)) {
+      return {
+        success: false,
+        error: `Địa chỉ máy in "${ipValidation.ip}:${portValidation.port}" chưa được cấu hình hoặc không nằm trong danh sách máy in cho phép.`
+      };
+    }
   }
 
   const bufferValidation = isValidPrintBuffer(bufferData, 2 * 1024 * 1024);

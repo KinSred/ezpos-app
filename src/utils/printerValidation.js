@@ -1,7 +1,24 @@
 /**
- * Strict IPv4 and port validation for ESC/POS network printing.
- * Prevents SSRF, loopback access, cloud metadata theft, and arbitrary network scanning.
+ * Strict IPv4, LAN range, and port validation for ESC/POS network printing.
+ * Eliminates SSRF, WAN/public pivoting, loopback access, cloud metadata theft,
+ * and arbitrary LAN port scanning.
  */
+
+// Commercial ESC/POS thermal printers use port 9100 (RAW JetDirect) by default,
+// or specific secondary manufacturer raw ports (9101-9103, 4000, 8000, 8200).
+export const ALLOWED_PRINTER_PORTS = new Set([9100, 9101, 9102, 9103, 4000, 8000, 8200]);
+
+export const isPrivateLanIp = (octets) => {
+  const [o0, o1] = octets;
+  // 10.0.0.0/8 (10.0.0.0 - 10.255.255.255)
+  if (o0 === 10) return true;
+  // 172.16.0.0/12 (172.16.0.0 - 172.31.255.255)
+  if (o0 === 172 && o1 >= 16 && o1 <= 31) return true;
+  // 192.168.0.0/16 (192.168.0.0 - 192.168.255.255)
+  if (o0 === 192 && o1 === 168) return true;
+  return false;
+};
+
 export const isValidPrinterIp = (ip) => {
   if (typeof ip !== 'string') {
     return { valid: false, error: 'Địa chỉ IP phải là dạng chuỗi ký tự' };
@@ -60,6 +77,12 @@ export const isValidPrinterIp = (ip) => {
     return { valid: false, error: 'Không cho phép kết nối đến địa chỉ Broadcast hoặc Reserved' };
   }
 
+  // 6. Restrict strictly to RFC 1918 Private LAN ranges
+  // Thermal receipt printers are strictly LAN equipment. Reject public WAN/Internet IPs.
+  if (!isPrivateLanIp(octets)) {
+    return { valid: false, error: 'Chỉ cho phép kết nối máy in trong dải mạng nội bộ (LAN RFC 1918: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16)' };
+  }
+
   return { valid: true, ip: cleanIp };
 };
 
@@ -68,6 +91,15 @@ export const isValidPrinterPort = (port = 9100) => {
   if (!Number.isInteger(normalizedPort) || normalizedPort < 1 || normalizedPort > 65535) {
     return { valid: false, error: 'Cổng kết nối máy in phải là số nguyên từ 1 đến 65535' };
   }
+
+  // Restrict to verified raw thermal printer ports; block all standard service / administrative ports
+  if (!ALLOWED_PRINTER_PORTS.has(normalizedPort)) {
+    return {
+      valid: false,
+      error: `Cổng ${normalizedPort} không phải cổng máy in ESC/POS hợp lệ (cổng hỗ trợ: ${[...ALLOWED_PRINTER_PORTS].join(', ')})`
+    };
+  }
+
   return { valid: true, port: normalizedPort };
 };
 
