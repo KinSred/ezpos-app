@@ -1,5 +1,5 @@
 import Dexie from 'dexie';
-import { hashPin, legacyHashPin } from './utils/security';
+import { hashPin, legacyHashPin } from './utils/security.js';
 
 export const db = new Dexie('POSDatabase');
 
@@ -287,5 +287,7 @@ export const initializeUsers = async () => {
   }
 };
 
-initializeSettings();
-initializeUsers();
+if (typeof indexedDB !== 'undefined' || typeof globalThis.indexedDB !== 'undefined') {
+  initializeSettings().catch(() => {});
+  initializeUsers().catch(() => {});
+}

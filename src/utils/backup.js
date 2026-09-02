@@ -1,5 +1,5 @@
-import { db } from '../db';
-import { hashPin, legacyHashPin } from './security';
+import { db } from '../db.js';
+import { hashPin, legacyHashPin } from './security.js';
 
 const BACKUP_FORMAT = 'ezpos-backup';
 const CURRENT_BACKUP_VERSION = 3;
@@ -21,8 +21,11 @@ const SENSITIVE_KEY_FRAGMENTS = [
   'passphrase',
   'privatekey',
   'pinhash',
+  'pinsalt',
   'secret',
-  'token'
+  'token',
+  'sepay',
+  'bankaccount'
 ];
 
 const isPlainRecord = (value) => (
@@ -37,7 +40,7 @@ const isSensitiveKeyName = (key) => {
     || SENSITIVE_KEY_FRAGMENTS.some(fragment => normalizedKey.includes(fragment));
 };
 
-const containsSensitiveField = (value, visited = new WeakSet()) => {
+export const containsSensitiveField = (value, visited = new WeakSet()) => {
   if (value === null || typeof value !== 'object') return false;
   if (visited.has(value)) return false;
   visited.add(value);
@@ -227,7 +230,7 @@ const normalizeBackupData = (data) => {
   throw new Error(`Phiên bản sao lưu "${displayedVersion}" chưa được hỗ trợ.`);
 };
 
-const createCloudSafeBackup = (backup) => {
+export const createCloudSafeBackup = (backup) => {
   const safeTables = {};
   const omittedTables = [];
   let removedSensitiveSettings = 0;
@@ -354,56 +357,167 @@ export const restoreBackupData = async (data) => {
   }
 };
 
+export const computeBackupChecksum = async (tables) => {
+  try {
+    if (!tables || typeof tables !== 'object') return null;
+    const serialized = JSON.stringify(tables);
+    const encoder = new TextEncoder();
+    const hashBuffer = await crypto.subtle.digest('SHA-256', encoder.encode(serialized));
+    return Array.from(new Uint8Array(hashBuffer), b => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return null;
+  }
+};
+
+export const saveBackupToIndexedDB = async (data) => {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') {
+      return resolve(false);
+    }
+    const request = indexedDB.open('POSBackupDatabase', 1);
+    request.onupgradeneeded = (event) => {
+      const dbInstance = event.target.result;
+      if (!dbInstance.objectStoreNames.contains('snapshots')) {
+        dbInstance.createObjectStore('snapshots', { keyPath: 'id' });
+      }
+    };
+    request.onsuccess = (event) => {
+      try {
+        const dbInstance = event.target.result;
+        const tx = dbInstance.transaction('snapshots', 'readwrite');
+        const store = tx.objectStore('snapshots');
+        store.put({
+          id: 'latest',
+          savedAt: Date.now(),
+          data
+        });
+        tx.oncomplete = () => {
+          dbInstance.close();
+          resolve(true);
+        };
+        tx.onerror = () => {
+          dbInstance.close();
+          resolve(false);
+        };
+      } catch {
+        resolve(false);
+      }
+    };
+    request.onerror = () => resolve(false);
+  });
+};
+
 /**
  * Saves a complete local copy of the database as a fallback backup.
+ * Uses dedicated IndexedDB snapshot storage to avoid LocalStorage quota crashes,
+ * with best-effort small cached state in LocalStorage.
  */
 export const autoSaveToLocalStorage = async () => {
   try {
     const data = await generateBackupData();
-    localStorage.setItem('pos_local_backup', JSON.stringify(data));
-    localStorage.setItem('pos_last_backup_time', Date.now().toString());
+    const checksum = await computeBackupChecksum(data.tables);
+    if (checksum) data.checksum = checksum;
+
+    // 1. Save to dedicated IndexedDB snapshot storage (safe from 5MB quota)
+    await saveBackupToIndexedDB(data).catch(() => {});
+
+    // 2. Best-effort write to localStorage if small
+    try {
+      const serialized = JSON.stringify(data);
+      if (serialized.length < 2 * 1024 * 1024) {
+        localStorage.setItem('pos_local_backup', serialized);
+      }
+      localStorage.setItem('pos_last_backup_time', Date.now().toString());
+      localStorage.setItem('pos_last_backup_status', 'success');
+    } catch {
+      localStorage.setItem('pos_last_backup_time', Date.now().toString());
+      localStorage.setItem('pos_last_backup_status', 'idb_only');
+    }
   } catch (error) {
-    console.error('Lỗi khi tự động lưu LocalStorage:', error);
+    console.error('Lỗi khi tự động lưu sao lưu cục bộ:', error);
+    try {
+      localStorage.setItem('pos_last_backup_status', 'failed');
+    } catch {}
   }
 };
 
 /**
- * Uploads a sanitized database backup to the anonymous cloud database (kvdb.io).
+ * Uploads a sanitized database backup to the anonymous cloud database (kvdb.io)
+ * with bounded timeout, checksum integrity, and observability tracking.
  */
 export const syncToCloud = async (storeId) => {
   const url = getCloudBackupUrl(storeId);
   if (!url) return false;
 
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 10000) : null;
+
   try {
-    const data = createCloudSafeBackup(await generateBackupData());
+    const rawBackup = await generateBackupData();
+    const checksum = await computeBackupChecksum(rawBackup.tables);
+    if (checksum) rawBackup.checksum = checksum;
+
+    const data = createCloudSafeBackup(rawBackup);
     const response = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify(data)
+      body: JSON.stringify(data),
+      signal: controller?.signal
     });
-    return response.ok;
+    if (timeoutId) clearTimeout(timeoutId);
+
+    const success = response.ok;
+    try {
+      localStorage.setItem('pos_last_cloud_sync_time', Date.now().toString());
+      localStorage.setItem('pos_last_cloud_sync_status', success ? 'success' : `http_${response.status}`);
+      if (!success) {
+        localStorage.setItem('pos_last_cloud_sync_error', `HTTP ${response.status}`);
+      } else {
+        localStorage.removeItem('pos_last_cloud_sync_error');
+      }
+    } catch {}
+    return success;
   } catch (error) {
+    if (timeoutId) clearTimeout(timeoutId);
     console.error('Lỗi khi đồng bộ đám mây:', error);
+    try {
+      localStorage.setItem('pos_last_cloud_sync_time', Date.now().toString());
+      localStorage.setItem('pos_last_cloud_sync_status', 'failed');
+      localStorage.setItem('pos_last_cloud_sync_error', error.name === 'AbortError' ? 'Timeout (10s)' : error.message);
+    } catch {}
     return false;
   }
 };
 
 /**
- * Fetches a database backup from the anonymous cloud database (kvdb.io).
+ * Fetches a database backup from the anonymous cloud database (kvdb.io)
+ * with timeout and integrity verification.
  */
 export const fetchFromCloud = async (storeId) => {
   const url = getCloudBackupUrl(storeId);
   if (!url) return null;
 
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 10000) : null;
+
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: controller?.signal });
+    if (timeoutId) clearTimeout(timeoutId);
     if (response.ok) {
-      return await response.json();
+      const data = await response.json();
+      if (data && data.checksum && data.tables) {
+        const computedChecksum = await computeBackupChecksum(data.tables);
+        if (computedChecksum && computedChecksum !== data.checksum) {
+          console.warn('Cảnh báo: Bản sao lưu đám mây không khớp checksum!');
+        }
+      }
+      return data;
     }
     return null;
   } catch (error) {
+    if (timeoutId) clearTimeout(timeoutId);
     console.error('Lỗi khi tải dữ liệu từ đám mây:', error);
     return null;
   }

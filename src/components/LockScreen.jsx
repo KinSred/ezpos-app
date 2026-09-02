@@ -17,6 +17,18 @@ export default function LockScreen() {
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
 
+  React.useEffect(() => {
+    if (!selectedUser && Array.isArray(users) && users.length > 0) {
+      const lastUserId = localStorage.getItem('pos_last_user_id');
+      if (lastUserId) {
+        const found = users.find(u => String(u.id) === String(lastUserId));
+        if (found) {
+          setSelectedUser(found);
+        }
+      }
+    }
+  }, [users, selectedUser]);
+
   const handleNumberClick = (num) => {
     if (pin.length < 4) {
       setPin(prev => prev + num);
@@ -47,6 +59,9 @@ export default function LockScreen() {
   };
 
   const resetSelection = () => {
+    try {
+      localStorage.removeItem('pos_last_user_id');
+    } catch {}
     setSelectedUser(null);
     setPin('');
     setNewPin('');

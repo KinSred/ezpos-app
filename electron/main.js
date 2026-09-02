@@ -59,6 +59,29 @@ function createWindow() {
     mainWindow.maximize();
   });
 
+  // Hardened navigation: block unexpected top-level navigation
+  mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
+    try {
+      const parsedUrl = new URL(navigationUrl);
+      if (isDev) {
+        if (parsedUrl.host !== 'localhost:5173' && parsedUrl.host !== '127.0.0.1:5173') {
+          event.preventDefault();
+        }
+      } else {
+        if (parsedUrl.protocol !== 'file:') {
+          event.preventDefault();
+        }
+      }
+    } catch {
+      event.preventDefault();
+    }
+  });
+
+  // Hardened window open: block arbitrary window popups
+  mainWindow.webContents.setWindowOpenHandler(() => {
+    return { action: 'deny' };
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -144,13 +167,24 @@ ipcMain.handle('print-raw-tcp', async (_event, payload = {}) => {
     return { success: false, error: 'Địa chỉ máy in không hợp lệ' };
   }
 
+  const cleanIp = ip.trim();
+  const isIPv4 = /^(\d{1,3}\.){3}\d{1,3}$/.test(cleanIp);
+  const isHostname = /^[a-zA-Z0-9.-]+$/.test(cleanIp);
+  if (!isIPv4 && !isHostname) {
+    return { success: false, error: 'Địa chỉ máy in không hợp lệ' };
+  }
+  if (cleanIp === '169.254.169.254') {
+    return { success: false, error: 'Địa chỉ IP không được phép' };
+  }
+
   const normalizedPort = Number(port);
   if (!Number.isInteger(normalizedPort) || normalizedPort < 1 || normalizedPort > 65535) {
     return { success: false, error: 'Cổng máy in không hợp lệ' };
   }
 
-  if (!Array.isArray(bufferData) || bufferData.length === 0 || bufferData.length > 20 * 1024 * 1024) {
-    return { success: false, error: 'Dữ liệu in không hợp lệ' };
+  // Limit print payload to 2MB to prevent memory exhaustion
+  if (!Array.isArray(bufferData) || bufferData.length === 0 || bufferData.length > 2 * 1024 * 1024) {
+    return { success: false, error: 'Dữ liệu in không hợp lệ (tối đa 2MB)' };
   }
 
   if (!bufferData.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255)) {
@@ -184,7 +218,7 @@ ipcMain.handle('print-raw-tcp', async (_event, payload = {}) => {
       finish({ success: false, error: 'Connection timeout' });
     });
 
-    client.connect(normalizedPort, ip.trim(), () => {
+    client.connect(normalizedPort, cleanIp, () => {
       client.end(rawBuffer, () => finish({ success: true }));
     });
   });
@@ -208,8 +242,8 @@ ipcMain.handle('print-raw-usb', async (_event, payload = {}) => {
     }
     targetDeviceName = targetDeviceName.trim();
 
-    if (!Array.isArray(bufferData) || bufferData.length === 0 || bufferData.length > 20 * 1024 * 1024) {
-      return { success: false, error: 'Dữ liệu in không hợp lệ' };
+    if (!Array.isArray(bufferData) || bufferData.length === 0 || bufferData.length > 2 * 1024 * 1024) {
+      return { success: false, error: 'Dữ liệu in không hợp lệ (tối đa 2MB)' };
     }
 
     if (!bufferData.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255)) {

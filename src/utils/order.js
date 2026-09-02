@@ -66,3 +66,70 @@ export const getStockQuantity = (item, product) => {
   if (mode === 'mid') conversion = normalizeQuantity(product?.midConversionRate) || 1;
   return quantity * conversion;
 };
+
+/**
+ * Deterministic pricing calculation honoring exact business precedence:
+ * 1. Mode/payment method base price
+ * 2. Customer special price
+ * 3. Custom price override (if set, ignores tiered quantity discount)
+ * 4. Manual custom discount (if set, takes precedence over tiered quantity discount)
+ * 5. Quantity tier discount (applied only when no custom price is set and custom discount is 0)
+ * Result is always a non-negative integer VND amount.
+ */
+export const calculateItemPrice = ({ item, isCredit = false, customer = null }) => {
+  if (!item) return 0;
+  const sellMode = item.sellMode || (item.isWholesale ? 'wholesale' : 'base');
+  const isWholesale = sellMode === 'wholesale';
+  const isMid = sellMode === 'mid';
+
+  let basePrice;
+  if (isCredit) {
+    basePrice = isWholesale
+      ? (item.wholesaleCreditPrice ?? item.wholesalePrice ?? item.price)
+      : isMid
+        ? (item.midCreditPrice ?? item.midPrice ?? item.price)
+        : (item.creditPrice ?? item.price);
+  } else {
+    basePrice = isWholesale
+      ? (item.wholesalePrice ?? item.price)
+      : isMid
+        ? (item.midPrice ?? item.price)
+        : item.price;
+  }
+  basePrice = Math.max(0, normalizeNumber(basePrice));
+
+  // 1. Customer special price for this product and unit mode
+  if (customer?.specialPrices?.[item.id]?.[sellMode] !== undefined) {
+    basePrice = Math.max(0, normalizeNumber(customer.specialPrices[item.id][sellMode]));
+  }
+
+  // 2. Custom price override
+  if (item.customPrice !== undefined && item.customPrice !== null && item.customPrice !== '') {
+    basePrice = Math.max(0, normalizeNumber(item.customPrice));
+  }
+
+  // 3. Custom discount vs Quantity tiered discount
+  if (item.customDiscount !== undefined && Number(item.customDiscount) > 0) {
+    basePrice = Math.max(0, basePrice - normalizeNumber(item.customDiscount));
+  } else if (item.customPrice === undefined && Array.isArray(item.quantityDiscounts) && item.quantityDiscounts.length > 0) {
+    const qty = normalizeQuantity(item.qty ?? item.quantity);
+    const sortedTiers = [...item.quantityDiscounts].sort((a, b) => {
+      const bQty = Number(b.minQty ?? b.quantity) || 0;
+      const aQty = Number(a.minQty ?? a.quantity) || 0;
+      return bQty - aQty;
+    });
+    const matchingTier = sortedTiers.find(tier => {
+      const min = Number(tier.minQty ?? tier.quantity) || 0;
+      return qty >= min;
+    });
+    if (matchingTier) {
+      if (matchingTier.discountAmount !== undefined) {
+        basePrice = Math.max(0, basePrice - Math.max(0, normalizeNumber(matchingTier.discountAmount)));
+      } else if (matchingTier.price !== undefined && Number(matchingTier.price) < basePrice) {
+        basePrice = Math.max(0, normalizeNumber(matchingTier.price));
+      }
+    }
+  }
+
+  return Math.round(basePrice);
+};

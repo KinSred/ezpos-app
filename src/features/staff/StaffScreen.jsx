@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Users, UserPlus, Edit, Trash2, CheckCircle2, XCircle, X } from 'lucide-react';
+import { Users, UserPlus, Edit, Trash2, CheckCircle2, XCircle, X, Lock, Unlock } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { hashPin } from '../../utils/security';
+import { createSecurePinRecord, checkUserLockout, getAdminUnlockUpdate } from '../../utils/security';
 
 const isActiveAdmin = (user) => user?.role === 'admin' && user?.isActive === true;
 
@@ -28,6 +28,16 @@ export default function StaffScreen() {
     pin: '',
     isActive: true
   });
+
+  const handleUnlock = async (user) => {
+    try {
+      await db.users.update(user.id, getAdminUnlockUpdate());
+      toast.success(`Đã mở khóa đăng nhập cho ${user.name}`);
+    } catch (err) {
+      console.error(err);
+      toast.error('Lỗi khi mở khóa tài khoản');
+    }
+  };
 
   const handleOpenModal = (user = null) => {
     if (user) {
@@ -91,7 +101,8 @@ export default function StaffScreen() {
             toast.error("Không thể sử dụng mã PIN mặc định 0000");
             return;
           }
-          updateData.pinHash = await hashPin(formData.pin);
+          const securePinRecord = await createSecurePinRecord(formData.pin);
+          Object.assign(updateData, securePinRecord);
           updateData.mustChangePin = false;
         }
         
@@ -121,13 +132,13 @@ export default function StaffScreen() {
           return;
         }
         
-        const pinHash = await hashPin(formData.pin);
+        const securePinRecord = await createSecurePinRecord(formData.pin);
         
         await db.users.add({
           username: formData.username.trim(),
           name: formData.name,
           role: formData.role,
-          pinHash,
+          ...securePinRecord,
           isActive: formData.isActive,
           mustChangePin: false
         });
@@ -208,7 +219,12 @@ export default function StaffScreen() {
                     </span>
                   </td>
                   <td className="p-4 text-center">
-                    {user.isActive ? (
+                    {checkUserLockout(user).isLocked ? (
+                      <span className="glass-badge-amber inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-bold" title="Tài khoản bị tạm khóa do nhập sai PIN nhiều lần">
+                        <Lock size={12} />
+                        Khóa {checkUserLockout(user).remainingSeconds}s
+                      </span>
+                    ) : user.isActive ? (
                       <span className="glass-badge-emerald inline-flex items-center gap-1">
                         <CheckCircle2 size={12} />
                         Hoạt Động
@@ -221,6 +237,15 @@ export default function StaffScreen() {
                     )}
                   </td>
                   <td className="p-4 text-right space-x-2">
+                    {checkUserLockout(user).isLocked && (
+                      <button
+                        onClick={() => handleUnlock(user)}
+                        className="p-2 glass-button text-amber-500 hover:text-amber-600 rounded-xl transition-colors"
+                        title="Mở khóa tài khoản ngay lập tức"
+                      >
+                        <Unlock size={16} />
+                      </button>
+                    )}
                     <button
                       onClick={() => handleOpenModal(user)}
                       className="p-2 glass-button text-slate-400 hover:text-indigo-650 dark:hover:text-indigo-400 rounded-xl transition-colors"

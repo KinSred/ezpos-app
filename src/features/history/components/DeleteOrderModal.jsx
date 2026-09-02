@@ -4,10 +4,17 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { db } from '../../../db';
 import toast from 'react-hot-toast';
 import { getStockQuantity } from '../../../utils/order';
+import { useAuth } from '../../../contexts/AuthContext';
 
 export default function DeleteOrderModal({ isOpen, onClose, onSuccess, orderToDelete }) {
+  const { currentUser } = useAuth();
+
   const confirmDeleteOrder = async () => {
     if (!orderToDelete) return;
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'manager')) {
+      toast.error('Chỉ Quản lý hoặc Admin mới có quyền xóa đơn hàng.');
+      return;
+    }
     try {
       await db.transaction(
         'rw',

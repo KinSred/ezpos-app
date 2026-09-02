@@ -4,8 +4,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { db } from '../../../db';
 import toast from 'react-hot-toast';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useAuth } from '../../../contexts/AuthContext';
 
 export default function ConvertToDebtModal({ isOpen, onClose, onSuccess, selectedOrder }) {
+  const { currentUser } = useAuth();
   const [customerSearchTerm, setCustomerSearchTerm] = useState('');
   const [selectedCustomerForDebt, setSelectedCustomerForDebt] = useState(null);
   
@@ -21,7 +23,10 @@ export default function ConvertToDebtModal({ isOpen, onClose, onSuccess, selecte
 
   const handleConvertToDebt = async () => {
     if (!selectedCustomerForDebt || !selectedOrder) return;
-    
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'manager')) {
+      toast.error('Chỉ Quản lý hoặc Admin mới có quyền chuyển đổi công nợ.');
+      return;
+    }
     try {
       const orderId = selectedOrder.id;
       const customerPhone = selectedCustomerForDebt.phone;

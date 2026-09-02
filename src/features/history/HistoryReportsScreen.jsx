@@ -11,8 +11,10 @@ import ReturnOrderModal from './components/ReturnOrderModal';
 import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
 import { calculateReturnRefund, getOrderItemKey, getStockQuantity } from '../../utils/order';
+import { useAuth } from '../../contexts/AuthContext';
 
 export default function HistoryReportsScreen() {
+  const { currentUser } = useAuth();
   const [activeTab, setActiveTab] = useState('history'); // 'history' or 'reports'
   
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -109,6 +111,10 @@ export default function HistoryReportsScreen() {
 
   const handleConfirmReturn = async (returnedItems) => {
     if (!orderToReturn || returnLockRef.current) return;
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'manager')) {
+      toast.error('Chỉ Quản lý hoặc Admin mới có quyền thực hiện trả hàng.');
+      return;
+    }
     returnLockRef.current = true;
     setIsReturnProcessing(true);
     try {

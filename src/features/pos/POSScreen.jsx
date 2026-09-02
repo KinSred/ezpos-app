@@ -10,6 +10,7 @@ import { db } from '../../db';
 import toast from 'react-hot-toast';
 import { autoSaveToLocalStorage, syncToCloud } from '../../utils/backup';
 import { silentPrint } from '../../utils/silentPrint';
+import { calculateItemPrice } from '../../utils/order';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useAuth } from '../../contexts/AuthContext';
 
@@ -482,50 +483,7 @@ export default function POSScreen({ isActive = true }) {
   };
 
   const getAppliedPrice = (item) => {
-    const sellMode = item.sellMode || (item.isWholesale ? 'wholesale' : 'base');
-    const isWholesale = sellMode === 'wholesale';
-    const isMid = sellMode === 'mid';
-    
-    let basePrice = item.price;
-    if (isCredit) {
-      basePrice = isWholesale ? (item.wholesaleCreditPrice || item.wholesalePrice || item.price) 
-                 : isMid ? (item.midCreditPrice || item.midPrice || item.price) 
-                 : (item.creditPrice || item.price);
-    } else {
-      basePrice = isWholesale ? (item.wholesalePrice || item.price) 
-                 : isMid ? (item.midPrice || item.price) 
-                 : item.price;
-    }
-    
-    if (customer && customer.specialPrices && customer.specialPrices[item.id] && customer.specialPrices[item.id][sellMode] !== undefined) {
-      basePrice = customer.specialPrices[item.id][sellMode];
-    } else if (item.quantityDiscounts && item.quantityDiscounts.length > 0) {
-      const quantity = parseFloat(item.qty) || 0;
-      const applicableDiscount = [...item.quantityDiscounts]
-        .sort((a, b) => b.quantity - a.quantity)
-        .find(d => quantity >= d.quantity);
-      if (applicableDiscount && applicableDiscount.price < basePrice) {
-        basePrice = applicableDiscount.price;
-      }
-    }
-
-    if (item.customPrice !== undefined) {
-      basePrice = item.customPrice;
-    }
-
-    // Apply manual custom discount if set
-    if (item.customDiscount !== undefined && item.customDiscount > 0) {
-      basePrice = Math.max(0, basePrice - item.customDiscount);
-    } else if (item.customPrice === undefined && item.quantityDiscounts && item.quantityDiscounts.length > 0) {
-      // Apply quantity discount if we are selling the base unit and NO custom price is set
-      const qty = parseFloat(item.qty) || 0;
-      const sortedTiers = [...item.quantityDiscounts].sort((a, b) => b.minQty - a.minQty);
-      const matchingTier = sortedTiers.find(tier => qty >= tier.minQty);
-      if (matchingTier) {
-        basePrice = Math.max(0, basePrice - (matchingTier.discountAmount || 0));
-      }
-    }
-    return basePrice;
+    return calculateItemPrice({ item, isCredit, customer });
   };
 
   const activePromotions = useLiveQuery(() => db.promotions.toArray())?.filter(p => p.isActive) || [];

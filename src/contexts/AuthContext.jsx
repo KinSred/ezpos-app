@@ -1,7 +1,14 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { db } from '../db';
 
-import { hashPin, legacyHashPin } from '../utils/security';
+import {
+  verifyAndMigrateUserPin,
+  createSecurePinRecord,
+  checkUserLockout,
+  getFailedLoginUpdate,
+  getSuccessfulLoginUpdate,
+  getAdminUnlockUpdate
+} from '../utils/security';
 
 const AuthContext = createContext();
 
@@ -84,28 +91,15 @@ export const AuthProvider = ({ children }) => {
   };
 
   useEffect(() => {
-    // Check if there is an active shift
+    // Session security: App restart or refresh requires PIN re-authentication.
+    // We remember the user ID for UX convenience on LockScreen, but do not
+    // auto-authenticate into currentUser.
     const initAuth = async () => {
       try {
         const storedUserId = localStorage.getItem('pos_current_user_id');
         if (storedUserId) {
-          const user = await db.users.get(parseInt(storedUserId));
-          if (user && user.isActive) {
-            setCurrentUser(user);
-            
-            // Look for an active shift for this user
-            const shift = await db.shifts
-              .where('userId')
-              .equals(user.id)
-              .filter(s => s.status === 'active')
-              .first();
-              
-            if (shift) {
-              setCurrentShift(shift);
-            }
-          } else {
-            localStorage.removeItem('pos_current_user_id');
-          }
+          localStorage.setItem('pos_last_user_id', storedUserId);
+          localStorage.removeItem('pos_current_user_id');
         }
       } catch (err) {
         console.error("Error initializing auth:", err);
@@ -118,63 +112,80 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (username, pin) => {
     try {
-      const hashedPin = await hashPin(pin);
-      const legacyHashed = await legacyHashPin(pin);
-      
-      // Find user by username
       const user = await db.users.where('username').equals(username).first();
-      
-      if (user && user.isActive) {
-        let isValid = false;
-        
-        if (user.pinHash === hashedPin) {
-          isValid = true;
-        } else if (user.pinHash === legacyHashed) {
-          isValid = true;
-          // Auto-migrate to new salted hash
-          await db.users.update(user.id, { pinHash: hashedPin });
-        }
-        
-        if (isValid) {
-        if (user.mustChangePin) {
+      if (!user || !user.isActive) {
+        return { success: false, error: 'Tài khoản không tồn tại hoặc đã bị khóa' };
+      }
+
+      // Check brute-force lockout
+      const lockout = checkUserLockout(user);
+      if (lockout.isLocked) {
+        return {
+          success: false,
+          error: `Tài khoản tạm bị khóa do nhập sai nhiều lần. Thử lại sau ${lockout.remainingSeconds} giây.`
+        };
+      }
+
+      const verification = await verifyAndMigrateUserPin(user, pin);
+      if (!verification.isValid) {
+        const failureUpdate = getFailedLoginUpdate(user);
+        await db.users.update(user.id, failureUpdate);
+        const updatedUser = { ...user, ...failureUpdate };
+        const newLockout = checkUserLockout(updatedUser);
+        if (newLockout.isLocked) {
           return {
             success: false,
-            requiresPinChange: true,
-            user: { id: user.id, username: user.username, name: user.name }
+            error: `Mã PIN không đúng. Tài khoản tạm bị khóa trong ${newLockout.remainingSeconds} giây.`
           };
         }
-        setCurrentUser(user);
-        localStorage.setItem('pos_current_user_id', user.id);
-        
-        // Find active shift
-        const shift = await db.shifts
-          .where('userId')
-          .equals(user.id)
-          .filter(s => s.status === 'active')
-          .first();
-          
-        if (shift) {
-          setCurrentShift(shift);
-        }
-        
-        // Clock in using the store's local calendar date. An open record from a
-        // previous date (for example, a shift crossing midnight) remains valid.
-        const existingAttendance = await getOpenAttendance(user.id);
-          
-        if (!existingAttendance) {
-          await db.attendance.add({
-            userId: user.id,
-            clockIn: Date.now(),
-            clockOut: null,
-            date: getLocalDateKey(),
-            totalHours: 0
-          });
-        }
-        
-        return { success: true, user };
-        }
+        return { success: false, error: 'Mã PIN không đúng' };
       }
-      return { success: false, error: 'Mã PIN không đúng hoặc tài khoản đã bị khóa' };
+
+      // Reset lockout counter and migrate to PBKDF2 if needed
+      const updatePayload = {
+        ...getSuccessfulLoginUpdate()
+      };
+      if (verification.needsMigration && verification.newRecord) {
+        Object.assign(updatePayload, verification.newRecord);
+      }
+      await db.users.update(user.id, updatePayload);
+      const authenticatedUser = { ...user, ...updatePayload };
+
+      if (authenticatedUser.mustChangePin) {
+        return {
+          success: false,
+          requiresPinChange: true,
+          user: { id: authenticatedUser.id, username: authenticatedUser.username, name: authenticatedUser.name }
+        };
+      }
+
+      setCurrentUser(authenticatedUser);
+      localStorage.setItem('pos_current_user_id', String(authenticatedUser.id));
+      localStorage.setItem('pos_last_user_id', String(authenticatedUser.id));
+
+      // Find active shift
+      const shift = await db.shifts
+        .where('userId')
+        .equals(authenticatedUser.id)
+        .filter(s => s.status === 'active')
+        .first();
+
+      if (shift) {
+        setCurrentShift(shift);
+      }
+
+      const existingAttendance = await getOpenAttendance(authenticatedUser.id);
+      if (!existingAttendance) {
+        await db.attendance.add({
+          userId: authenticatedUser.id,
+          clockIn: Date.now(),
+          clockOut: null,
+          date: getLocalDateKey(),
+          totalHours: 0
+        });
+      }
+
+      return { success: true, user: authenticatedUser };
     } catch (err) {
       console.error("Login error:", err);
       return { success: false, error: 'Lỗi hệ thống khi đăng nhập' };
@@ -195,21 +206,30 @@ export const AuthProvider = ({ children }) => {
         return { success: false, error: 'Yêu cầu đổi PIN không còn hợp lệ' };
       }
 
-      const currentHash = await hashPin(currentPin);
-      const legacyCurrentHash = await legacyHashPin(currentPin);
-      if (user.pinHash !== currentHash && user.pinHash !== legacyCurrentHash) {
+      const verification = await verifyAndMigrateUserPin(user, currentPin);
+      if (!verification.isValid) {
         return { success: false, error: 'Mã PIN hiện tại không đúng' };
       }
 
+      const newPinRecord = await createSecurePinRecord(newPin);
       await db.users.update(user.id, {
-        pinHash: await hashPin(newPin),
-        mustChangePin: false
+        ...newPinRecord,
+        mustChangePin: false,
+        ...getSuccessfulLoginUpdate()
       });
       return await login(username, newPin);
     } catch (err) {
       console.error('Required PIN change error:', err);
       return { success: false, error: 'Không thể đổi mã PIN lúc này' };
     }
+  };
+
+  const unlockUser = async (userId) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'manager')) {
+      throw new Error('Chỉ Quản lý hoặc Admin mới có quyền mở khóa tài khoản.');
+    }
+    await db.users.update(userId, getAdminUnlockUpdate());
+    return true;
   };
 
   const logout = async () => {
@@ -364,6 +384,7 @@ export const AuthProvider = ({ children }) => {
       loading,
       login,
       changeRequiredPin,
+      unlockUser,
       logout,
       startShift,
       endShift
