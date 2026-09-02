@@ -93,8 +93,8 @@ export default function StaffScreen() {
         
         // Only update PIN if provided
         if (formData.pin) {
-          if (formData.pin.length !== 4) {
-            toast.error("Mã PIN phải gồm 4 chữ số");
+          if (!/^\d{4,6}$/.test(formData.pin)) {
+            toast.error("Mã PIN phải gồm từ 4 đến 6 chữ số");
             return;
           }
           if (formData.pin === '0000') {
@@ -110,8 +110,8 @@ export default function StaffScreen() {
         toast.success("Cập nhật nhân viên thành công");
       } else {
         // Create new user
-        if (!formData.pin || formData.pin.length !== 4) {
-          toast.error("Vui lòng nhập mã PIN 4 chữ số");
+        if (!formData.pin || !/^\d{4,6}$/.test(formData.pin)) {
+          toast.error("Vui lòng nhập mã PIN từ 4 đến 6 chữ số");
           return;
         }
         if (formData.pin === '0000') {

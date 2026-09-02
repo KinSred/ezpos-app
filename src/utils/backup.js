@@ -4,9 +4,14 @@ import { hashPin, legacyHashPin } from './security.js';
 const BACKUP_FORMAT = 'ezpos-backup';
 const CURRENT_BACKUP_VERSION = 3;
 const LEGACY_BACKUP_VERSION = 2;
-// Keep the whole staff identity graph local. Restoring shifts/attendance without
-// their credential-bearing users would otherwise attach records to wrong IDs.
-const ALWAYS_OMIT_CLOUD_TABLES = new Set(['settings', 'users', 'shifts', 'attendance']);
+const ALWAYS_OMIT_CLOUD_TABLES = new Set([
+  'settings',
+  'users',
+  'shifts',
+  'attendance',
+  'printers',
+  'printJobs'
+]);
 const LEGACY_PRESERVE_TABLES = new Set(['users', 'shifts', 'attendance']);
 
 const SENSITIVE_KEY_FRAGMENTS = [
@@ -301,8 +306,57 @@ export const generateBackupData = async () => {
  * Legacy v2 backups are expanded with empty newer tables to prevent stale data mixing.
  * Cloud-safe backups intentionally preserve locally stored credential-bearing tables.
  */
+export const canonicalJsonStringify = (value) => {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return '[' + value.map(canonicalJsonStringify).join(',') + ']';
+  }
+  const keys = Object.keys(value).sort();
+  const pairs = keys.map(k => `${JSON.stringify(k)}:${canonicalJsonStringify(value[k])}`);
+  return '{' + pairs.join(',') + '}';
+};
+
+/**
+ * Computes a deterministic SHA-256 integrity checksum for a backup tables object.
+ * NOTE: This provides accidental corruption and transport truncation detection only;
+ * it is NOT cryptographic authentication against active payload tampering.
+ */
+export const computeBackupChecksum = async (tables) => {
+  try {
+    if (!tables || typeof tables !== 'object') return null;
+    const sortedTableNames = Object.keys(tables).sort();
+    const canonicalTables = {};
+    for (const name of sortedTableNames) {
+      const rows = tables[name];
+      canonicalTables[name] = Array.isArray(rows) ? rows : [];
+    }
+    const serialized = canonicalJsonStringify(canonicalTables);
+    const encoder = new TextEncoder();
+    const hashBuffer = await crypto.subtle.digest('SHA-256', encoder.encode(serialized));
+    return Array.from(new Uint8Array(hashBuffer), b => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Replaces all tables represented by a validated backup in one atomic transaction.
+ * Legacy v2 backups are expanded with empty newer tables to prevent stale data mixing.
+ * Cloud-safe backups intentionally preserve locally stored credential-bearing tables.
+ */
 export const restoreBackupData = async (data) => {
   const { tables, tablesToRestore } = normalizeBackupData(data);
+
+  // If checksum is provided in the backup, verify integrity before writing to database
+  if (data?.checksum && typeof data.checksum === 'string') {
+    const computedChecksum = await computeBackupChecksum(tables);
+    if (computedChecksum && computedChecksum.toLowerCase() !== data.checksum.toLowerCase()) {
+      throw new Error('Mã kiểm tra tính toàn vẹn không khớp (checksum mismatch), bản sao lưu có thể đã bị hỏng hoặc thay đổi.');
+    }
+  }
+
   if (tablesToRestore.includes('users')) {
     const users = tables.users || [];
     const usernames = new Set();
@@ -357,19 +411,7 @@ export const restoreBackupData = async (data) => {
   }
 };
 
-export const computeBackupChecksum = async (tables) => {
-  try {
-    if (!tables || typeof tables !== 'object') return null;
-    const serialized = JSON.stringify(tables);
-    const encoder = new TextEncoder();
-    const hashBuffer = await crypto.subtle.digest('SHA-256', encoder.encode(serialized));
-    return Array.from(new Uint8Array(hashBuffer), b => b.toString(16).padStart(2, '0')).join('');
-  } catch {
-    return null;
-  }
-};
-
-export const saveBackupToIndexedDB = async (data) => {
+export const saveBackupToIndexedDB = async (data, maxSnapshots = 5) => {
   return new Promise((resolve) => {
     if (typeof indexedDB === 'undefined') {
       return resolve(false);
@@ -386,11 +428,36 @@ export const saveBackupToIndexedDB = async (data) => {
         const dbInstance = event.target.result;
         const tx = dbInstance.transaction('snapshots', 'readwrite');
         const store = tx.objectStore('snapshots');
+        const now = Date.now();
+
+        // 1. Put latest snapshot
         store.put({
           id: 'latest',
-          savedAt: Date.now(),
+          savedAt: now,
           data
         });
+
+        // 2. Put timestamped snapshot for rotation history
+        store.put({
+          id: `snapshot_${now}`,
+          savedAt: now,
+          data
+        });
+
+        // 3. Prune snapshots beyond maxSnapshots retention policy
+        const getAllReq = store.getAllKeys();
+        getAllReq.onsuccess = () => {
+          const snapshotKeys = (getAllReq.result || [])
+            .filter(k => typeof k === 'string' && k.startsWith('snapshot_'))
+            .sort();
+          if (snapshotKeys.length > maxSnapshots) {
+            const toDelete = snapshotKeys.slice(0, snapshotKeys.length - maxSnapshots);
+            for (const key of toDelete) {
+              store.delete(key);
+            }
+          }
+        };
+
         tx.oncomplete = () => {
           dbInstance.close();
           resolve(true);

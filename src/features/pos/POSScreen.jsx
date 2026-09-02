@@ -10,7 +10,7 @@ import { db } from '../../db';
 import toast from 'react-hot-toast';
 import { autoSaveToLocalStorage, syncToCloud } from '../../utils/backup';
 import { silentPrint } from '../../utils/silentPrint';
-import { calculateItemPrice } from '../../utils/order';
+import { calculateItemPrice, hasCustomPrice } from '../../utils/order';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useAuth } from '../../contexts/AuthContext';
 
@@ -619,7 +619,7 @@ export default function POSScreen({ isActive = true }) {
 
           const customDiscount = item.customDiscount || 0;
           let quantityDiscount = 0;
-          if (item.customPrice === undefined && !customDiscount && item.quantityDiscounts && item.quantityDiscounts.length > 0) {
+          if (!hasCustomPrice(item) && !customDiscount && item.quantityDiscounts && item.quantityDiscounts.length > 0) {
             const qty = parseFloat(item.qty) || 0;
             const sortedTiers = [...item.quantityDiscounts].sort((a, b) => b.minQty - a.minQty);
             const matchingTier = sortedTiers.find(tier => qty >= tier.minQty);

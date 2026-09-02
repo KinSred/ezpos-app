@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ShoppingBag, Receipt, QrCode, Coins, CheckCircle2, X, AlertTriangle, CreditCard, Trash2, Edit2, Calendar, Command, ArrowLeft, ArrowRight, CornerDownLeft } from 'lucide-react';
 import { db } from '../../../db';
 import toast from 'react-hot-toast';
+import { hasCustomPrice } from '../../../utils/order';
 import CustomerSelector from "../../customers/components/CustomerSelector";
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
@@ -463,7 +464,7 @@ export default function CheckoutConfirmationModal({
                                 <span className="text-slate-700 dark:text-slate-300 font-bold">{item.qty}</span>
                                 <span className="pl-0.5">{unitLabel}</span>
                               </div>
-                              {item.customPrice !== undefined ? (
+                              {hasCustomPrice(item) ? (
                                 <span 
                                   onClick={() => {
                                     setEditingCartId(item.cartId);

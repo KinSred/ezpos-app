@@ -30,7 +30,7 @@ export default function LockScreen() {
   }, [users, selectedUser]);
 
   const handleNumberClick = (num) => {
-    if (pin.length < 4) {
+    if (pin.length < 6) {
       setPin(prev => prev + num);
     }
   };
@@ -71,8 +71,8 @@ export default function LockScreen() {
 
   const handleRequiredPinChange = async (e) => {
     e.preventDefault();
-    if (!/^\d{4}$/.test(newPin)) {
-      toast.error('Mã PIN mới phải gồm đúng 4 chữ số');
+    if (!/^\d{4,6}$/.test(newPin)) {
+      toast.error('Mã PIN mới phải gồm từ 4 đến 6 chữ số');
       return;
     }
     if (newPin !== confirmPin) {
@@ -170,7 +170,7 @@ export default function LockScreen() {
               </div>
 
               <div className="flex justify-center gap-4 mb-8">
-                {[...Array(4)].map((_, i) => (
+                {[...Array(Math.max(4, Math.min(6, Math.max(pin.length, 4))))].map((_, i) => (
                   <div 
                     key={i} 
                     className={`w-4 h-4 rounded-full transition-all duration-300 ${i < pin.length ? 'bg-indigo-500 scale-110 shadow-sm shadow-indigo-500/50' : 'bg-slate-200 dark:bg-slate-700'}`}

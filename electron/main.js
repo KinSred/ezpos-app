@@ -7,14 +7,55 @@ import { execFile } from 'node:child_process';
 import { Socket } from 'node:net';
 import ptp from 'pdf-to-printer';
 import pkg from 'electron-updater';
+import { isValidPrinterIp, isValidPrinterPort, isValidPrintBuffer } from '../src/utils/printerValidation.js';
 const { autoUpdater } = pkg;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const distDir = path.resolve(__dirname, '../dist');
 
 const isDev = !app.isPackaged;
 
 let mainWindow;
+
+const validateIpcSender = (event) => {
+  if (!event) return false;
+
+  // 1. Verify event sender matches mainWindow
+  if (mainWindow && event.sender && event.sender.id !== mainWindow.webContents.id) {
+    console.warn('Blocked IPC call from unknown sender webContents');
+    return false;
+  }
+
+  // 2. If senderFrame is present, verify its URL strictly matches trusted local origin/path
+  const frameUrl = event.senderFrame?.url;
+  if (frameUrl) {
+    try {
+      const parsed = new URL(frameUrl);
+      if (isDev) {
+        const allowedHosts = ['localhost:5173', '127.0.0.1:5173'];
+        if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !allowedHosts.includes(parsed.host)) {
+          console.warn('Blocked IPC call from untrusted dev URL:', frameUrl);
+          return false;
+        }
+      } else {
+        if (parsed.protocol !== 'file:') {
+          console.warn('Blocked IPC call from non-file protocol in production:', frameUrl);
+          return false;
+        }
+        const targetPath = path.normalize(decodeURIComponent(parsed.pathname));
+        if (!targetPath.startsWith(distDir)) {
+          console.warn('Blocked IPC call from outside dist directory:', frameUrl);
+          return false;
+        }
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  return true;
+};
 
 const runExecutable = (file, args) => new Promise((resolve, reject) => {
   execFile(file, args, { windowsHide: true }, (error) => {
@@ -64,11 +105,17 @@ function createWindow() {
     try {
       const parsedUrl = new URL(navigationUrl);
       if (isDev) {
-        if (parsedUrl.host !== 'localhost:5173' && parsedUrl.host !== '127.0.0.1:5173') {
+        const allowedHosts = ['localhost:5173', '127.0.0.1:5173'];
+        if ((parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') || !allowedHosts.includes(parsedUrl.host)) {
           event.preventDefault();
         }
       } else {
         if (parsedUrl.protocol !== 'file:') {
+          event.preventDefault();
+          return;
+        }
+        const targetPath = path.normalize(decodeURIComponent(parsedUrl.pathname));
+        if (!targetPath.startsWith(distDir)) {
           event.preventDefault();
         }
       }
@@ -88,7 +135,10 @@ function createWindow() {
 }
 
 // IPC Handler for Silent Printing using PDF Spooler (Bypass Driver Limits)
-ipcMain.handle('print-receipt', async () => {
+ipcMain.handle('print-receipt', async (event) => {
+  if (!validateIpcSender(event)) {
+    return { success: false, error: 'Unauthorized IPC sender' };
+  }
   if (!mainWindow) return { success: false, error: 'No active window' };
 
   try {
@@ -161,34 +211,26 @@ ipcMain.handle('print-receipt', async () => {
 });
 
 // --- IPC Handler for Raw ESC/POS via TCP/IP ---
-ipcMain.handle('print-raw-tcp', async (_event, payload = {}) => {
+ipcMain.handle('print-raw-tcp', async (event, payload = {}) => {
+  if (!validateIpcSender(event)) {
+    return { success: false, error: 'Unauthorized IPC sender' };
+  }
+
   const { ip, port = 9100, bufferData } = payload || {};
-  if (typeof ip !== 'string' || !ip.trim() || ip.length > 253) {
-    return { success: false, error: 'Địa chỉ máy in không hợp lệ' };
+
+  const ipValidation = isValidPrinterIp(ip);
+  if (!ipValidation.valid) {
+    return { success: false, error: ipValidation.error };
   }
 
-  const cleanIp = ip.trim();
-  const isIPv4 = /^(\d{1,3}\.){3}\d{1,3}$/.test(cleanIp);
-  const isHostname = /^[a-zA-Z0-9.-]+$/.test(cleanIp);
-  if (!isIPv4 && !isHostname) {
-    return { success: false, error: 'Địa chỉ máy in không hợp lệ' };
-  }
-  if (cleanIp === '169.254.169.254') {
-    return { success: false, error: 'Địa chỉ IP không được phép' };
+  const portValidation = isValidPrinterPort(port);
+  if (!portValidation.valid) {
+    return { success: false, error: portValidation.error };
   }
 
-  const normalizedPort = Number(port);
-  if (!Number.isInteger(normalizedPort) || normalizedPort < 1 || normalizedPort > 65535) {
-    return { success: false, error: 'Cổng máy in không hợp lệ' };
-  }
-
-  // Limit print payload to 2MB to prevent memory exhaustion
-  if (!Array.isArray(bufferData) || bufferData.length === 0 || bufferData.length > 2 * 1024 * 1024) {
-    return { success: false, error: 'Dữ liệu in không hợp lệ (tối đa 2MB)' };
-  }
-
-  if (!bufferData.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255)) {
-    return { success: false, error: 'Dữ liệu in chứa byte không hợp lệ' };
+  const bufferValidation = isValidPrintBuffer(bufferData, 2 * 1024 * 1024);
+  if (!bufferValidation.valid) {
+    return { success: false, error: bufferValidation.error };
   }
 
   // Buffer ESC/POS đã được encoder ở renderer tạo đúng encoding. Gửi nguyên byte để
@@ -218,14 +260,18 @@ ipcMain.handle('print-raw-tcp', async (_event, payload = {}) => {
       finish({ success: false, error: 'Connection timeout' });
     });
 
-    client.connect(normalizedPort, cleanIp, () => {
+    client.connect(portValidation.port, ipValidation.ip, () => {
       client.end(rawBuffer, () => finish({ success: true }));
     });
   });
 });
 
 // --- IPC Handler for Raw ESC/POS via USB (macOS lp -o raw) ---
-ipcMain.handle('print-raw-usb', async (_event, payload = {}) => {
+ipcMain.handle('print-raw-usb', async (event, payload = {}) => {
+  if (!validateIpcSender(event)) {
+    return { success: false, error: 'Unauthorized IPC sender' };
+  }
+
   const { deviceName, bufferData } = payload || {};
   let tempBinPath;
   try {
@@ -242,12 +288,9 @@ ipcMain.handle('print-raw-usb', async (_event, payload = {}) => {
     }
     targetDeviceName = targetDeviceName.trim();
 
-    if (!Array.isArray(bufferData) || bufferData.length === 0 || bufferData.length > 2 * 1024 * 1024) {
-      return { success: false, error: 'Dữ liệu in không hợp lệ (tối đa 2MB)' };
-    }
-
-    if (!bufferData.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255)) {
-      return { success: false, error: 'Dữ liệu in chứa byte không hợp lệ' };
+    const bufferValidation = isValidPrintBuffer(bufferData, 2 * 1024 * 1024);
+    if (!bufferValidation.valid) {
+      return { success: false, error: bufferValidation.error };
     }
 
     tempBinPath = path.join(os.tmpdir(), `ezpos_raw_${Date.now()}.bin`);
@@ -277,7 +320,8 @@ ipcMain.handle('print-raw-usb', async (_event, payload = {}) => {
 autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = true;
 
-ipcMain.handle('check-for-updates', async () => {
+ipcMain.handle('check-for-updates', async (event) => {
+  if (!validateIpcSender(event)) return { success: false, error: 'Unauthorized IPC sender' };
   if (isDev) {
     // Trả về lỗi giả trong môi trường dev để test UI
     if (mainWindow) {
@@ -296,7 +340,8 @@ ipcMain.handle('check-for-updates', async () => {
   }
 });
 
-ipcMain.handle('download-update', async () => {
+ipcMain.handle('download-update', async (event) => {
+  if (!validateIpcSender(event)) return { success: false, error: 'Unauthorized IPC sender' };
   if (isDev) {
     if (mainWindow) {
       let percent = 0;
@@ -320,7 +365,8 @@ ipcMain.handle('download-update', async () => {
   }
 });
 
-ipcMain.handle('install-update', () => {
+ipcMain.handle('install-update', (event) => {
+  if (!validateIpcSender(event)) return;
   if (!isDev) {
     autoUpdater.quitAndInstall();
   }

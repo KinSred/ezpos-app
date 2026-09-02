@@ -67,6 +67,17 @@ export const getStockQuantity = (item, product) => {
   return quantity * conversion;
 };
 
+export const hasCustomPrice = (item) => {
+  return item?.customPrice !== undefined &&
+    item?.customPrice !== null &&
+    item?.customPrice !== '';
+};
+
+export const getCustomPriceValue = (item) => {
+  if (!hasCustomPrice(item)) return null;
+  return Math.max(0, normalizeNumber(item.customPrice));
+};
+
 /**
  * Deterministic pricing calculation honoring exact business precedence:
  * 1. Mode/payment method base price
@@ -103,15 +114,15 @@ export const calculateItemPrice = ({ item, isCredit = false, customer = null }) 
     basePrice = Math.max(0, normalizeNumber(customer.specialPrices[item.id][sellMode]));
   }
 
-  // 2. Custom price override
-  if (item.customPrice !== undefined && item.customPrice !== null && item.customPrice !== '') {
-    basePrice = Math.max(0, normalizeNumber(item.customPrice));
+  // 2. Custom price override (0 is a valid custom price; null, undefined, '' mean no custom price)
+  if (hasCustomPrice(item)) {
+    basePrice = getCustomPriceValue(item);
   }
 
   // 3. Custom discount vs Quantity tiered discount
   if (item.customDiscount !== undefined && Number(item.customDiscount) > 0) {
     basePrice = Math.max(0, basePrice - normalizeNumber(item.customDiscount));
-  } else if (item.customPrice === undefined && Array.isArray(item.quantityDiscounts) && item.quantityDiscounts.length > 0) {
+  } else if (!hasCustomPrice(item) && Array.isArray(item.quantityDiscounts) && item.quantityDiscounts.length > 0) {
     const qty = normalizeQuantity(item.qty ?? item.quantity);
     const sortedTiers = [...item.quantityDiscounts].sort((a, b) => {
       const bQty = Number(b.minQty ?? b.quantity) || 0;

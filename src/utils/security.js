@@ -83,6 +83,11 @@ export const createSecurePinRecord = async (pin, iterations = DEFAULT_PBKDF2_ITE
   };
 };
 
+export const HISTORICAL_SALTS = [
+  'EZPOS_SECURE_SALT_2026_V1', // Commit 2181abc
+  'EZPOS_SECRET_SALT_2024'     // Compatibility fallback
+];
+
 export const verifyAndMigrateUserPin = async (user, pin) => {
   if (!user || !user.pinHash) {
     return { isValid: false, needsMigration: false };
@@ -97,11 +102,17 @@ export const verifyAndMigrateUserPin = async (user, pin) => {
     return { isValid, needsMigration: false };
   }
 
-  // Version 2: SHA-256 with GLOBAL_SALT
-  const v2Hash = await hashPin(pinStr);
-  if (user.pinHash.toLowerCase() === v2Hash.toLowerCase()) {
-    const newRecord = await createSecurePinRecord(pinStr);
-    return { isValid: true, needsMigration: true, newRecord };
+  // Version 2: SHA-256 with historical static salts
+  const cryptoObj = getCrypto();
+  for (const salt of HISTORICAL_SALTS) {
+    const encoder = new TextEncoder();
+    const data = encoder.encode(pinStr + salt);
+    const hashBuffer = await cryptoObj.subtle.digest('SHA-256', data);
+    const candidateHash = Array.from(new Uint8Array(hashBuffer), b => b.toString(16).padStart(2, '0')).join('');
+    if (user.pinHash.toLowerCase() === candidateHash.toLowerCase()) {
+      const newRecord = await createSecurePinRecord(pinStr);
+      return { isValid: true, needsMigration: true, newRecord };
+    }
   }
 
   // Version 1: Legacy unsalted SHA-256

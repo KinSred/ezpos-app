@@ -1,6 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateItemPrice } from '../src/utils/order.js';
+import { calculateItemPrice, hasCustomPrice, getCustomPriceValue } from '../src/utils/order.js';
+
+test('hasCustomPrice correctly identifies presence and absence of custom price', () => {
+  // Absent cases
+  assert.equal(hasCustomPrice({}), false);
+  assert.equal(hasCustomPrice({ customPrice: undefined }), false);
+  assert.equal(hasCustomPrice({ customPrice: null }), false);
+  assert.equal(hasCustomPrice({ customPrice: '' }), false);
+
+  // Present cases
+  assert.equal(hasCustomPrice({ customPrice: 0 }), true);
+  assert.equal(hasCustomPrice({ customPrice: '0' }), true);
+  assert.equal(hasCustomPrice({ customPrice: 15000 }), true);
+  assert.equal(hasCustomPrice({ customPrice: '25000' }), true);
+
+  // Value extraction
+  assert.equal(getCustomPriceValue({ customPrice: 0 }), 0);
+  assert.equal(getCustomPriceValue({ customPrice: '15000' }), 15000);
+  assert.equal(getCustomPriceValue({ customPrice: null }), null);
+});
 
 test('calculateItemPrice returns base price for base sellMode', () => {
   const item = { price: 20000, sellMode: 'base' };
@@ -61,6 +80,31 @@ test('customPrice explicitly overrides base and special price', () => {
   assert.equal(calculateItemPrice({ item, customer }), 70000);
 });
 
+test('customPrice = 0 is a valid override and does not fall back to base or tier', () => {
+  const item = {
+    price: 50000,
+    sellMode: 'base',
+    qty: 10,
+    customPrice: 0,
+    quantityDiscounts: [{ minQty: 5, discountAmount: 5000 }]
+  };
+
+  assert.equal(calculateItemPrice({ item }), 0);
+});
+
+test('customPrice undefined, null, or empty string allows quantity tier to apply', () => {
+  const baseTiers = [{ minQty: 5, discountAmount: 4000 }];
+
+  const itemUndefined = { price: 30000, sellMode: 'base', qty: 6, customPrice: undefined, quantityDiscounts: baseTiers };
+  assert.equal(calculateItemPrice({ item: itemUndefined }), 26000);
+
+  const itemNull = { price: 30000, sellMode: 'base', qty: 6, customPrice: null, quantityDiscounts: baseTiers };
+  assert.equal(calculateItemPrice({ item: itemNull }), 26000);
+
+  const itemEmptyStr = { price: 30000, sellMode: 'base', qty: 6, customPrice: '', quantityDiscounts: baseTiers };
+  assert.equal(calculateItemPrice({ item: itemEmptyStr }), 26000);
+});
+
 test('customDiscount reduces price directly', () => {
   const item = {
     price: 50000,
@@ -69,6 +113,17 @@ test('customDiscount reduces price directly', () => {
   };
 
   assert.equal(calculateItemPrice({ item }), 45000);
+});
+
+test('customPrice combined with customDiscount applies discount on top of customPrice', () => {
+  const item = {
+    price: 50000,
+    sellMode: 'base',
+    customPrice: 40000,
+    customDiscount: 5000
+  };
+
+  assert.equal(calculateItemPrice({ item }), 35000);
 });
 
 test('quantity tier discount applies when threshold is met', () => {

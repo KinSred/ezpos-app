@@ -13,18 +13,73 @@ import {
   CURRENT_PIN_HASH_VERSION
 } from '../src/utils/security.js';
 
-test('legacyHashPin generates deterministic unsalted SHA-256', async () => {
+// Hardcoded historical known vectors (independent from generator functions)
+const KNOWN_VECTORS = {
+  v1_1234: '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4',
+  v2_1234_commit_2181abc: '947c51a036e7d622b52f56dbc1431b88b4f646b803ae0ed34a44e678804007d5',
+  v2_1234_fallback_2024: 'dd56ba86a941fc30a4867b83436b8a845415bede5eafeec29d6a289baaf4073e',
+  v1_0000: '9af15b336e6a9619928537df30b2e6a2376569fcf9d7e773eccede65606529a0',
+  v2_0000_commit_2181abc: 'edf9988ad229e892e05a3c3aac8c3f7fe2be6fe9de24b5a604f81811dd0e8a69',
+  v2_0000_fallback_2024: '177ac1a37f28c1d0116acfcb0677adf257b6e8a773ec3c66917f4bde6189eec4'
+};
+
+test('legacyHashPin generates deterministic unsalted SHA-256 matching hardcoded fixture', async () => {
   const hash1 = await legacyHashPin('1234');
-  const hash2 = await legacyHashPin('1234');
-  assert.equal(hash1, hash2);
-  assert.match(hash1, /^[0-9a-f]{64}$/);
+  assert.equal(hash1, KNOWN_VECTORS.v1_1234);
+
+  const hashDefault = await legacyHashPin('0000');
+  assert.equal(hashDefault, KNOWN_VECTORS.v1_0000);
 });
 
-test('hashPin generates salted SHA-256 with GLOBAL_SALT', async () => {
-  const legacy = await legacyHashPin('1234');
-  const salted = await hashPin('1234');
-  assert.notEqual(legacy, salted);
-  assert.match(salted, /^[0-9a-f]{64}$/);
+test('hashPin generates salted SHA-256 matching historical commit 2181abc fixture', async () => {
+  const hash1 = await hashPin('1234');
+  assert.equal(hash1, KNOWN_VECTORS.v2_1234_commit_2181abc);
+
+  const hashDefault = await hashPin('0000');
+  assert.equal(hashDefault, KNOWN_VECTORS.v2_0000_commit_2181abc);
+});
+
+test('verifyAndMigrateUserPin verifies and migrates hardcoded historical v1 fixture', async () => {
+  const user = { id: 10, username: 'v1_user', pinHash: KNOWN_VECTORS.v1_1234 };
+
+  // Correct PIN
+  const result = await verifyAndMigrateUserPin(user, '1234');
+  assert.equal(result.isValid, true);
+  assert.equal(result.needsMigration, true);
+  assert.ok(result.newRecord);
+  assert.equal(result.newRecord.pinHashVersion, CURRENT_PIN_HASH_VERSION);
+
+  // Wrong PIN must fail and NOT migrate
+  const wrongResult = await verifyAndMigrateUserPin(user, '9999');
+  assert.equal(wrongResult.isValid, false);
+  assert.equal(wrongResult.needsMigration, false);
+});
+
+test('verifyAndMigrateUserPin verifies and migrates hardcoded commit 2181abc fixture', async () => {
+  const user = { id: 20, username: 'v2_user', pinHash: KNOWN_VECTORS.v2_1234_commit_2181abc };
+
+  const result = await verifyAndMigrateUserPin(user, '1234');
+  assert.equal(result.isValid, true);
+  assert.equal(result.needsMigration, true);
+  assert.ok(result.newRecord);
+  assert.equal(result.newRecord.pinHashVersion, CURRENT_PIN_HASH_VERSION);
+
+  const wrongResult = await verifyAndMigrateUserPin(user, '0000');
+  assert.equal(wrongResult.isValid, false);
+  assert.equal(wrongResult.needsMigration, false);
+});
+
+test('verifyAndMigrateUserPin verifies and migrates hardcoded 2024 fallback fixture', async () => {
+  const user = { id: 30, username: 'v2_fallback_user', pinHash: KNOWN_VECTORS.v2_1234_fallback_2024 };
+
+  const result = await verifyAndMigrateUserPin(user, '1234');
+  assert.equal(result.isValid, true);
+  assert.equal(result.needsMigration, true);
+  assert.ok(result.newRecord);
+
+  const wrongResult = await verifyAndMigrateUserPin(user, '5555');
+  assert.equal(wrongResult.isValid, false);
+  assert.equal(wrongResult.needsMigration, false);
 });
 
 test('createSecurePinRecord creates PBKDF2 record with random salt and version 3', async () => {
@@ -42,7 +97,7 @@ test('createSecurePinRecord creates PBKDF2 record with random salt and version 3
   assert.notEqual(record1.pinHash, record2.pinHash);
 });
 
-test('verifyAndMigrateUserPin verifies modern PBKDF2 PIN correctly', async () => {
+test('verifyAndMigrateUserPin verifies modern PBKDF2 PIN correctly without migration', async () => {
   const record = await createSecurePinRecord('5678');
   const user = {
     id: 1,
@@ -57,36 +112,6 @@ test('verifyAndMigrateUserPin verifies modern PBKDF2 PIN correctly', async () =>
   const invalidResult = await verifyAndMigrateUserPin(user, '0000');
   assert.equal(invalidResult.isValid, false);
   assert.equal(invalidResult.needsMigration, false);
-});
-
-test('verifyAndMigrateUserPin detects legacy v2 hash and triggers migration', async () => {
-  const v2Hash = await hashPin('9999');
-  const user = {
-    id: 2,
-    username: 'admin',
-    pinHash: v2Hash
-  };
-
-  const result = await verifyAndMigrateUserPin(user, '9999');
-  assert.equal(result.isValid, true);
-  assert.equal(result.needsMigration, true);
-  assert.ok(result.newRecord);
-  assert.equal(result.newRecord.pinHashVersion, CURRENT_PIN_HASH_VERSION);
-  assert.match(result.newRecord.pinSalt, /^[0-9a-f]{32}$/);
-});
-
-test('verifyAndMigrateUserPin detects legacy v1 hash and triggers migration', async () => {
-  const v1Hash = await legacyHashPin('1111');
-  const user = {
-    id: 3,
-    username: 'staff',
-    pinHash: v1Hash
-  };
-
-  const result = await verifyAndMigrateUserPin(user, '1111');
-  assert.equal(result.isValid, true);
-  assert.equal(result.needsMigration, true);
-  assert.ok(result.newRecord);
 });
 
 test('brute-force lockout progression and cooldown calculation', () => {

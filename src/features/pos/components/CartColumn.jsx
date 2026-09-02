@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ShoppingCart, Trash2, Plus, Minus, X, PackageOpen, Package, Receipt, Gift, CheckSquare, Edit2, Command, CornerDownLeft } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { hasCustomPrice } from '../../../utils/order';
 
 export default function CartColumn({ 
   items, 
@@ -337,7 +338,7 @@ export default function CartColumn({
                                   {formatPrice(originalPrice)}
                                 </span>
                               )}
-                              {item.customPrice !== undefined && (
+                              {hasCustomPrice(item) && (
                                 <span className="text-[10px] glass-panel text-sky-700 dark:text-sky-300 px-1.5 py-0.5 rounded font-extrabold tracking-wider">
                                   Đã sửa giá
                                 </span>
@@ -477,7 +478,7 @@ export default function CartColumn({
                           onClick={() => {
                             setEditingCartId(item.cartId);
                             setEditingType('price');
-                            setEditPriceVal(item.customPrice !== undefined ? item.customPrice.toString() : appliedPrice.toString());
+                            setEditPriceVal(hasCustomPrice(item) ? item.customPrice.toString() : appliedPrice.toString());
                           }}
                         >
                           {formatPrice(appliedPrice * item.qty)}
