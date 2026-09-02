@@ -4,7 +4,7 @@ import {
   isValidPrinterIp,
   isValidPrinterPort,
   isValidPrintBuffer,
-  ALLOWED_PRINTER_PORTS
+  authorizePrinterDestination
 } from '../src/utils/printerValidation.js';
 
 test('isValidPrinterIp accepts valid RFC 1918 private LAN IPv4 addresses', () => {
@@ -68,13 +68,15 @@ test('isValidPrinterIp rejects octets with leading zeros (prevent octal confusio
   assert.equal(isValidPrinterIp('192.168.0.1').valid, true);
 });
 
-test('isValidPrinterPort restricts to verified ESC/POS printer ports only', () => {
-  // Standard allowed ports
+test('isValidPrinterPort restricts to verified ESC/POS printer port 9100 only', () => {
+  // Standard allowed port
   assert.equal(isValidPrinterPort(9100).valid, true);
   assert.equal(isValidPrinterPort('9100').valid, true);
-  assert.equal(isValidPrinterPort(9101).valid, true);
-  assert.equal(isValidPrinterPort(4000).valid, true);
-  assert.equal(isValidPrinterPort(8000).valid, true);
+
+  // Ports outside standard policy MUST BE BLOCKED (minimum necessary capability)
+  assert.equal(isValidPrinterPort(9101).valid, false);
+  assert.equal(isValidPrinterPort(4000).valid, false);
+  assert.equal(isValidPrinterPort(8000).valid, false);
 
   // Common service / administrative ports MUST BE BLOCKED
   assert.equal(isValidPrinterPort(22).valid, false); // SSH
@@ -112,4 +114,121 @@ test('isValidPrintBuffer validates byte array and size limits', () => {
   // Exceeding 2MB
   const oversizeBuffer = new Array(2 * 1024 * 1024 + 1).fill(0);
   assert.equal(isValidPrintBuffer(oversizeBuffer).valid, false);
+});
+
+// ==========================================
+// PRINTER CAPABILITY AUTHORIZATION TESTS
+// ==========================================
+
+test('authorizePrinterDestination allows configured printer and looks up trusted destination', () => {
+  const registeredPrinters = new Map([
+    ['printer-kitchen', { id: 'printer-kitchen', ip: '192.168.1.100', port: 9100, name: 'Bếp' }]
+  ]);
+
+  const auth = authorizePrinterDestination({
+    printerId: 'printer-kitchen',
+    registeredPrintersMap: registeredPrinters
+  });
+
+  assert.equal(auth.authorized, true);
+  assert.equal(auth.target.ip, '192.168.1.100');
+  assert.equal(auth.target.port, 9100);
+});
+
+test('authorizePrinterDestination denies unregistered RFC1918 printer', () => {
+  const registeredPrinters = new Map([
+    ['1', { id: '1', ip: '192.168.1.50', port: 9100 }]
+  ]);
+
+  const auth = authorizePrinterDestination({
+    printerId: '2', // Not configured
+    registeredPrintersMap: registeredPrinters
+  });
+
+  assert.equal(auth.authorized, false);
+  assert.match(auth.error, /chưa được cấu hình hoặc không nằm trong danh mục/);
+});
+
+test('authorizePrinterDestination denies tampered destination (registered printer A, requested destination B)', () => {
+  const registeredPrinters = new Map([
+    ['printer-1', { id: 'printer-1', ip: '192.168.1.100', port: 9100 }]
+  ]);
+
+  // Caller requests printer-1 but attempts to redirect traffic to internal server 192.168.1.200
+  const auth = authorizePrinterDestination({
+    printerId: 'printer-1',
+    requestedDestination: { ip: '192.168.1.200', port: 9100 },
+    registeredPrintersMap: registeredPrinters
+  });
+
+  assert.equal(auth.authorized, false);
+  assert.match(auth.error, /không khớp với cấu hình máy in đã ủy quyền/);
+});
+
+test('authorizePrinterDestination denies missing printerId', () => {
+  const registeredPrinters = new Map([
+    ['1', { id: '1', ip: '192.168.1.10', port: 9100 }]
+  ]);
+
+  assert.equal(authorizePrinterDestination({ printerId: null, registeredPrintersMap: registeredPrinters }).authorized, false);
+  assert.equal(authorizePrinterDestination({ printerId: '', registeredPrintersMap: registeredPrinters }).authorized, false);
+  assert.equal(authorizePrinterDestination({ printerId: undefined, registeredPrintersMap: registeredPrinters }).authorized, false);
+});
+
+test('authorizePrinterDestination denies printer configured with public WAN IP', () => {
+  const registeredPrinters = new Map([
+    ['bad-wan', { id: 'bad-wan', ip: '8.8.8.8', port: 9100 }]
+  ]);
+
+  const auth = authorizePrinterDestination({
+    printerId: 'bad-wan',
+    registeredPrintersMap: registeredPrinters
+  });
+
+  assert.equal(auth.authorized, false);
+  assert.match(auth.error, /IP cấu hình không hợp lệ/);
+});
+
+test('authorizePrinterDestination denies printer configured with loopback IP', () => {
+  const registeredPrinters = new Map([
+    ['bad-loopback', { id: 'bad-loopback', ip: '127.0.0.1', port: 9100 }]
+  ]);
+
+  const auth = authorizePrinterDestination({
+    printerId: 'bad-loopback',
+    registeredPrintersMap: registeredPrinters
+  });
+
+  assert.equal(auth.authorized, false);
+  assert.match(auth.error, /Loopback/);
+});
+
+test('authorizePrinterDestination denies printer configured with forbidden port', () => {
+  const registeredPrinters = new Map([
+    ['bad-port', { id: 'bad-port', ip: '192.168.1.50', port: 22 }] // SSH port
+  ]);
+
+  const auth = authorizePrinterDestination({
+    printerId: 'bad-port',
+    registeredPrintersMap: registeredPrinters
+  });
+
+  assert.equal(auth.authorized, false);
+  assert.match(auth.error, /cổng cấu hình không hợp lệ/);
+});
+
+test('authorizePrinterDestination allows correct printerId with matching destination', () => {
+  const registeredPrinters = new Map([
+    ['printer-cashier', { id: 'printer-cashier', ip: '10.0.0.50', port: 9100 }]
+  ]);
+
+  const auth = authorizePrinterDestination({
+    printerId: 'printer-cashier',
+    requestedDestination: { ip: '10.0.0.50', port: 9100 },
+    registeredPrintersMap: registeredPrinters
+  });
+
+  assert.equal(auth.authorized, true);
+  assert.equal(auth.target.ip, '10.0.0.50');
+  assert.equal(auth.target.port, 9100);
 });

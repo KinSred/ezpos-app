@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import AppLogo from './AppLogo';
+import { validatePinPolicy } from '../utils/security';
 
 export default function LockScreen() {
   const { login, changeRequiredPin } = useAuth();
@@ -71,8 +72,9 @@ export default function LockScreen() {
 
   const handleRequiredPinChange = async (e) => {
     e.preventDefault();
-    if (!/^\d{4,6}$/.test(newPin)) {
-      toast.error('Mã PIN mới phải gồm từ 4 đến 6 chữ số');
+    const pinCheck = validatePinPolicy(newPin, selectedUser?.role);
+    if (!pinCheck.valid) {
+      toast.error(pinCheck.error);
       return;
     }
     if (newPin !== confirmPin) {

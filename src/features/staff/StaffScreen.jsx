@@ -4,7 +4,7 @@ import { db } from '../../db';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Users, UserPlus, Edit, Trash2, CheckCircle2, XCircle, X, Lock, Unlock } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { createSecurePinRecord, checkUserLockout, getAdminUnlockUpdate } from '../../utils/security';
+import { createSecurePinRecord, checkUserLockout, getAdminUnlockUpdate, validatePinPolicy } from '../../utils/security';
 
 const isActiveAdmin = (user) => user?.role === 'admin' && user?.isActive === true;
 
@@ -93,12 +93,9 @@ export default function StaffScreen() {
         
         // Only update PIN if provided
         if (formData.pin) {
-          if (!/^\d{4,6}$/.test(formData.pin)) {
-            toast.error("Mã PIN phải gồm từ 4 đến 6 chữ số");
-            return;
-          }
-          if (formData.pin === '0000') {
-            toast.error("Không thể sử dụng mã PIN mặc định 0000");
+          const pinCheck = validatePinPolicy(formData.pin, formData.role);
+          if (!pinCheck.valid) {
+            toast.error(pinCheck.error);
             return;
           }
           const securePinRecord = await createSecurePinRecord(formData.pin);
@@ -110,12 +107,9 @@ export default function StaffScreen() {
         toast.success("Cập nhật nhân viên thành công");
       } else {
         // Create new user
-        if (!formData.pin || !/^\d{4,6}$/.test(formData.pin)) {
-          toast.error("Vui lòng nhập mã PIN từ 4 đến 6 chữ số");
-          return;
-        }
-        if (formData.pin === '0000') {
-          toast.error("Không thể sử dụng mã PIN mặc định 0000");
+        const pinCheck = validatePinPolicy(formData.pin, formData.role);
+        if (!pinCheck.valid) {
+          toast.error(pinCheck.error);
           return;
         }
         
@@ -321,16 +315,18 @@ export default function StaffScreen() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-1">Mã PIN (4 số)</label>
+                    <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Mã PIN {formData.role === 'admin' ? '(đúng 6 chữ số cho Quản Lý)' : '(4 - 6 số)'}
+                    </label>
                     <input
                       required={!editingUser}
                       type="text"
                       pattern="[0-9]*"
-                      maxLength="4"
+                      maxLength={formData.role === 'admin' ? 6 : 6}
                       value={formData.pin}
                       onChange={e => setFormData({...formData, pin: e.target.value.replace(/[^0-9]/g, '')})}
                       className="w-full px-4 py-2.5 glass-input rounded-xl text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-center tracking-[1em] font-mono text-lg"
-                      placeholder="••••"
+                      placeholder={formData.role === 'admin' ? '••••••' : '••••'}
                     />
                     {editingUser && <p className="text-xs text-slate-500 mt-1">Bỏ trống nếu không muốn đổi mã PIN</p>}
                   </div>

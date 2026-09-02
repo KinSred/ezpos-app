@@ -48,13 +48,9 @@ export class EscPosLanAdapter extends PrintAdapter {
       }
 
       if (window.electronAPI && window.electronAPI.printRawTcp) {
-        if (window.electronAPI.registerPrinterDestinations) {
-          await window.electronAPI.registerPrinterDestinations([
-            { ip: this.printer.ip, port: this.printer.port || 9100 }
-          ]).catch(() => {});
-        }
-        // Gửi mảng byte từ Frontend qua Electron Main Process bằng IPC
+        // Gửi lệnh in với printerId ủy quyền (Electron main process sẽ tra cứu cấu hình đã lưu)
         const result = await window.electronAPI.printRawTcp({
+          printerId: this.printer.id,
           ip: this.printer.ip,
           port: this.printer.port || 9100,
           bufferData: Array.from(buffer)
@@ -71,14 +67,10 @@ export class EscPosLanAdapter extends PrintAdapter {
   async openDrawer() {
     try {
       if (window.electronAPI && window.electronAPI.printRawTcp) {
-        if (window.electronAPI.registerPrinterDestinations) {
-          await window.electronAPI.registerPrinterDestinations([
-            { ip: this.printer.ip, port: this.printer.port || 9100 }
-          ]).catch(() => {});
-        }
         // Lệnh ESC p mở két
         const buffer = new Uint8Array([0x1B, 0x70, 0x00, 0x32, 0x32]);
         const result = await window.electronAPI.printRawTcp({
+          printerId: this.printer.id,
           ip: this.printer.ip,
           port: this.printer.port || 9100,
           bufferData: Array.from(buffer)

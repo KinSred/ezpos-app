@@ -10,8 +10,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Method to send raw ESC/POS bytes over USB
   printRawUsb: (data) => ipcRenderer.invoke('print-raw-usb', data),
   
-  // Register configured printer destinations for allowlist enforcement
-  registerPrinterDestinations: (destinations) => ipcRenderer.invoke('register-printer-destinations', destinations),
+  // Explicit configuration action for trusted printers in main process
+  setPrinterConfig: (configs) => ipcRenderer.invoke('set-printer-config', configs),
+  registerPrinterDestinations: (destinations) => ipcRenderer.invoke('set-printer-config', destinations),
 
   // Auto Updater methods
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),

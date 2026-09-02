@@ -1,12 +1,13 @@
 /**
- * Strict IPv4, LAN range, and port validation for ESC/POS network printing.
+ * Strict IPv4, LAN range, port validation, and capability authorization
+ * for ESC/POS network printing.
  * Eliminates SSRF, WAN/public pivoting, loopback access, cloud metadata theft,
- * and arbitrary LAN port scanning.
+ * arbitrary LAN scanning, and unauthorized print destinations.
  */
 
-// Commercial ESC/POS thermal printers use port 9100 (RAW JetDirect) by default,
-// or specific secondary manufacturer raw ports (9101-9103, 4000, 8000, 8200).
-export const ALLOWED_PRINTER_PORTS = new Set([9100, 9101, 9102, 9103, 4000, 8000, 8200]);
+// Commercial ESC/POS thermal printers strictly use port 9100 (RAW JetDirect).
+// Enforce minimum necessary capability policy by restricting to port 9100.
+export const ALLOWED_PRINTER_PORTS = new Set([9100]);
 
 export const isPrivateLanIp = (octets) => {
   const [o0, o1] = octets;
@@ -96,7 +97,7 @@ export const isValidPrinterPort = (port = 9100) => {
   if (!ALLOWED_PRINTER_PORTS.has(normalizedPort)) {
     return {
       valid: false,
-      error: `Cổng ${normalizedPort} không phải cổng máy in ESC/POS hợp lệ (cổng hỗ trợ: ${[...ALLOWED_PRINTER_PORTS].join(', ')})`
+      error: `Cổng ${normalizedPort} không phải cổng máy in ESC/POS hợp lệ (chỉ cho phép cổng: ${[...ALLOWED_PRINTER_PORTS].join(', ')})`
     };
   }
 
@@ -114,4 +115,74 @@ export const isValidPrintBuffer = (bufferData, maxBytes = 2 * 1024 * 1024) => {
     return { valid: false, error: 'Dữ liệu in chứa byte không hợp lệ' };
   }
   return { valid: true };
+};
+
+/**
+ * Pure authorization function used by Electron main process.
+ * Verifies that the print execution request maps to a trusted, configured printer
+ * and cannot be directed to an arbitrary destination.
+ */
+export const authorizePrinterDestination = ({
+  printerId,
+  requestedDestination = null,
+  registeredPrintersMap = null
+}) => {
+  if (printerId === undefined || printerId === null || printerId === '') {
+    return { authorized: false, error: 'Yêu cầu in thiếu printerId hợp lệ' };
+  }
+
+  const cleanId = String(printerId).trim();
+  let configuredPrinter = null;
+
+  if (registeredPrintersMap instanceof Map) {
+    configuredPrinter = registeredPrintersMap.get(cleanId) || registeredPrintersMap.get(Number(cleanId));
+  } else if (registeredPrintersMap && typeof registeredPrintersMap === 'object') {
+    configuredPrinter = registeredPrintersMap[cleanId] || registeredPrintersMap[Number(cleanId)];
+  }
+
+  if (!configuredPrinter) {
+    return {
+      authorized: false,
+      error: `Máy in "${cleanId}" chưa được cấu hình hoặc không nằm trong danh mục máy in được ủy quyền`
+    };
+  }
+
+  const targetIp = configuredPrinter.ip;
+  const targetPort = configuredPrinter.port || 9100;
+
+  const ipCheck = isValidPrinterIp(targetIp);
+  if (!ipCheck.valid) {
+    return { authorized: false, error: `Máy in "${cleanId}" có IP cấu hình không hợp lệ: ${ipCheck.error}` };
+  }
+
+  const portCheck = isValidPrinterPort(targetPort);
+  if (!portCheck.valid) {
+    return { authorized: false, error: `Máy in "${cleanId}" có cổng cấu hình không hợp lệ: ${portCheck.error}` };
+  }
+
+  // If caller supplied destination parameters, verify they match trusted configuration (anti-tampering)
+  if (requestedDestination) {
+    if (requestedDestination.ip && String(requestedDestination.ip).trim() !== ipCheck.ip) {
+      return {
+        authorized: false,
+        error: `Địa chỉ IP yêu cầu (${requestedDestination.ip}) không khớp với cấu hình máy in đã ủy quyền (${ipCheck.ip})`
+      };
+    }
+    if (requestedDestination.port && Number(requestedDestination.port) !== portCheck.port) {
+      return {
+        authorized: false,
+        error: `Cổng yêu cầu (${requestedDestination.port}) không khớp với cấu hình máy in đã ủy quyền (${portCheck.port})`
+      };
+    }
+  }
+
+  return {
+    authorized: true,
+    target: {
+      printerId: cleanId,
+      ip: ipCheck.ip,
+      port: portCheck.port,
+      name: configuredPrinter.name || 'Printer'
+    }
+  };
 };

@@ -1,5 +1,7 @@
+import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { db } from '../src/db.js';
 import {
   computeBackupChecksum,
   createCloudSafeBackup,
@@ -162,80 +164,82 @@ test('restoreBackupData rejects backup if checksum does not match payload', asyn
   );
 });
 
-test('restore transaction rollback invariant: failure injection leaves initial database state completely intact', async () => {
-  // Simulate initial database state A
-  const originalState = {
-    products: [{ id: 101, name: 'Sản phẩm gốc', price: 20000 }],
-    customers: [{ phone: '0901234567', name: 'Khách hàng cũ', debt: 100000 }],
-    users: [{ id: 1, username: 'admin', role: 'admin', pinHash: 'a'.repeat(64), isActive: true }]
+test('production restoreBackupData rolls back completely upon mid-restore failure injection in real Dexie transaction', async () => {
+  await db.open();
+
+  // 1. Establish Initial Database State A in real Dexie IndexedDB
+  await db.products.clear();
+  await db.products.add({ id: 101, name: 'Sản phẩm gốc', price: 20000 });
+
+  await db.customers.clear();
+  await db.customers.add({ phone: '0901234567', name: 'Khách hàng cũ', debt: 100000, points: 50 });
+
+  await db.users.clear();
+  await db.users.add({ id: 1, username: 'admin', role: 'admin', pinHash: 'a'.repeat(64), isActive: true });
+
+  await db.orders.clear();
+  await db.orders.add({ id: 501, total: 50000, items: [] });
+
+  // 2. Build target Backup B
+  const validBackupTables = Object.fromEntries(db.tables.map(t => [t.name, []]));
+  validBackupTables.products = [{ id: 202, name: 'Sản phẩm mới từ backup', price: 99000 }];
+  validBackupTables.customers = [{ phone: '0999888777', name: 'Khách hàng mới', debt: 0, points: 0 }];
+  validBackupTables.users = [{ id: 1, username: 'admin', role: 'admin', pinHash: 'b'.repeat(64), isActive: true }];
+  validBackupTables.orders = [{ id: 602, total: 99000, items: [] }];
+
+  const validBackupB = {
+    format: 'ezpos-backup',
+    version: 3,
+    databaseVersion: db.verno,
+    backupTime: Date.now(),
+    tables: validBackupTables
+  };
+  validBackupB.checksum = await computeBackupChecksum(validBackupB.tables);
+
+  // 3. Inject mid-restore IO failure on customers table bulkPut
+  const targetTable = db.tables.find(t => t.name === 'customers');
+  const originalBulkPut = targetTable.bulkPut;
+  targetTable.bulkPut = async () => {
+    throw new Error('INJECTED_DISK_CORRUPTION_ERROR');
   };
 
-  // Deep clone to track current DB state
-  const currentDbState = JSON.parse(JSON.stringify(originalState));
-
-  // Valid backup payload representing target state B
-  const newBackupTables = {
-    products: [{ id: 202, name: 'Sản phẩm mới từ backup', price: 99000 }],
-    customers: [{ phone: '0999888777', name: 'Khách hàng mới', debt: 0 }],
-    users: [{ id: 1, username: 'admin', role: 'admin', pinHash: 'b'.repeat(64), isActive: true }]
-  };
-
-  // Transactional restore routine mirroring restoreBackupData's atomic db.transaction('rw', ...)
-  const executeTransactionalRestore = async (tables, shouldInjectFailureAtStep = null) => {
-    // Transaction working snapshot (shadow copy)
-    const txSnapshot = JSON.parse(JSON.stringify(currentDbState));
-
-    try {
-      const tableNames = Object.keys(tables);
-
-      // Phase 1: Clear all tables
-      for (const t of tableNames) {
-        if (shouldInjectFailureAtStep === `clear_${t}`) {
-          throw new Error(`INJECTED_IO_ERROR: Failed to clear table ${t}`);
-        }
-        txSnapshot[t] = [];
-      }
-
-      // Phase 2: Bulk put rows
-      for (const t of tableNames) {
-        if (shouldInjectFailureAtStep === `bulkPut_${t}`) {
-          throw new Error(`INJECTED_DISK_CORRUPTION_ERROR: Failed writing rows to ${t}`);
-        }
-        txSnapshot[t] = JSON.parse(JSON.stringify(tables[t]));
-      }
-
-      // Commit transaction: only commit if all phases succeed
-      Object.assign(currentDbState, txSnapshot);
-      return { success: true };
-    } catch (err) {
-      // Transaction abort / rollback: txSnapshot is discarded, currentDbState is UNTOUCHED
-      throw err;
-    }
-  };
-
-  // 1. Inject failure during bulkPut of the second table ('customers')
+  // 4. Call PRODUCTION restoreBackupData
   await assert.rejects(
-    async () => executeTransactionalRestore(newBackupTables, 'bulkPut_customers'),
+    async () => restoreBackupData(validBackupB),
     /INJECTED_DISK_CORRUPTION_ERROR/
   );
 
-  // Invariant verification: currentDbState MUST be 100% identical to originalState A
-  assert.deepEqual(currentDbState, originalState);
-  assert.equal(currentDbState.products[0].name, 'Sản phẩm gốc');
-  assert.equal(currentDbState.customers[0].phone, '0901234567');
+  // 5. Restore un-mocked method
+  targetTable.bulkPut = originalBulkPut;
 
-  // 2. Inject failure during clear of the third table ('users')
-  await assert.rejects(
-    async () => executeTransactionalRestore(newBackupTables, 'clear_users'),
-    /INJECTED_IO_ERROR/
-  );
+  // 6. Invariant verification: Real Dexie transaction MUST have aborted, leaving DB 100% in State A
+  const productsAfter = await db.products.toArray();
+  const customersAfter = await db.customers.toArray();
+  const usersAfter = await db.users.toArray();
+  const ordersAfter = await db.orders.toArray();
 
-  // Invariant verification: Database still 100% intact (no half-cleared tables)
-  assert.deepEqual(currentDbState, originalState);
+  assert.equal(productsAfter.length, 1);
+  assert.equal(productsAfter[0].id, 101);
+  assert.equal(productsAfter[0].name, 'Sản phẩm gốc');
 
-  // 3. Normal restore without failure succeeds and transitions state to B
-  const successResult = await executeTransactionalRestore(newBackupTables, null);
-  assert.equal(successResult.success, true);
-  assert.deepEqual(currentDbState.products, newBackupTables.products);
-  assert.deepEqual(currentDbState.customers, newBackupTables.customers);
+  assert.equal(customersAfter.length, 1);
+  assert.equal(customersAfter[0].phone, '0901234567');
+  assert.equal(customersAfter[0].name, 'Khách hàng cũ');
+
+  assert.equal(usersAfter.length, 1);
+  assert.equal(usersAfter[0].pinHash, 'a'.repeat(64));
+
+  assert.equal(ordersAfter.length, 1);
+  assert.equal(ordersAfter[0].id, 501);
+
+  // 7. Full successful restore without failure moves DB to State B
+  await restoreBackupData(validBackupB);
+  const productsSuccess = await db.products.toArray();
+  const customersSuccess = await db.customers.toArray();
+  const ordersSuccess = await db.orders.toArray();
+
+  assert.equal(productsSuccess[0].id, 202);
+  assert.equal(productsSuccess[0].name, 'Sản phẩm mới từ backup');
+  assert.equal(customersSuccess[0].phone, '0999888777');
+  assert.equal(ordersSuccess[0].id, 602);
 });

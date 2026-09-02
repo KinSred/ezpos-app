@@ -404,10 +404,12 @@ export const restoreBackupData = async (data) => {
     )).modify({ mustChangePin: true });
   });
 
-  try {
-    localStorage.setItem('pos_last_backup_time', Date.now().toString());
-  } catch (error) {
-    console.warn('Không thể cập nhật thời gian sao lưu trong LocalStorage:', error);
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem('pos_last_backup_time', Date.now().toString());
+    } catch (error) {
+      console.warn('Không thể cập nhật thời gian sao lưu trong LocalStorage:', error);
+    }
   }
 };
 

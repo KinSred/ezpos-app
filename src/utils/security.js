@@ -1,6 +1,8 @@
 export const GLOBAL_SALT = 'EZPOS_SECURE_SALT_2026_V1';
 export const CURRENT_PIN_HASH_VERSION = 3;
-export const DEFAULT_PBKDF2_ITERATIONS = 100000;
+// OWASP recommended work factor for PBKDF2-HMAC-SHA-256 (600,000 iterations ~ 230ms)
+export const CURRENT_PBKDF2_ITERATIONS = 600000;
+export const DEFAULT_PBKDF2_ITERATIONS = 600000;
 
 const getCrypto = () => {
   if (typeof globalThis !== 'undefined' && globalThis.crypto) {
@@ -71,7 +73,7 @@ export const derivePinPbkdf2 = async (pin, saltHex, iterations = DEFAULT_PBKDF2_
   return Array.from(new Uint8Array(derivedBits), b => b.toString(16).padStart(2, '0')).join('');
 };
 
-export const createSecurePinRecord = async (pin, iterations = DEFAULT_PBKDF2_ITERATIONS) => {
+export const createSecurePinRecord = async (pin, iterations = CURRENT_PBKDF2_ITERATIONS) => {
   const saltHex = generateRandomSaltHex(16);
   const pinHash = await derivePinPbkdf2(pin, saltHex, iterations);
   return {
@@ -97,8 +99,16 @@ export const verifyAndMigrateUserPin = async (user, pin) => {
 
   // Version 3: PBKDF2 with user-specific salt
   if (user.pinHashVersion === CURRENT_PIN_HASH_VERSION && user.pinSalt) {
-    const computed = await derivePinPbkdf2(pinStr, user.pinSalt, user.pinIterations || DEFAULT_PBKDF2_ITERATIONS);
+    const userIterations = Number(user.pinIterations) || 100000;
+    const computed = await derivePinPbkdf2(pinStr, user.pinSalt, userIterations);
     const isValid = computed.toLowerCase() === user.pinHash.toLowerCase();
+
+    // Opportunistic rehash to current target iteration count
+    if (isValid && userIterations < CURRENT_PBKDF2_ITERATIONS) {
+      const newRecord = await createSecurePinRecord(pinStr, CURRENT_PBKDF2_ITERATIONS);
+      return { isValid: true, needsMigration: true, newRecord };
+    }
+
     return { isValid, needsMigration: false };
   }
 
@@ -110,7 +120,7 @@ export const verifyAndMigrateUserPin = async (user, pin) => {
     const hashBuffer = await cryptoObj.subtle.digest('SHA-256', data);
     const candidateHash = Array.from(new Uint8Array(hashBuffer), b => b.toString(16).padStart(2, '0')).join('');
     if (user.pinHash.toLowerCase() === candidateHash.toLowerCase()) {
-      const newRecord = await createSecurePinRecord(pinStr);
+      const newRecord = await createSecurePinRecord(pinStr, CURRENT_PBKDF2_ITERATIONS);
       return { isValid: true, needsMigration: true, newRecord };
     }
   }
@@ -118,11 +128,37 @@ export const verifyAndMigrateUserPin = async (user, pin) => {
   // Version 1: Legacy unsalted SHA-256
   const v1Hash = await legacyHashPin(pinStr);
   if (user.pinHash.toLowerCase() === v1Hash.toLowerCase()) {
-    const newRecord = await createSecurePinRecord(pinStr);
+    const newRecord = await createSecurePinRecord(pinStr, CURRENT_PBKDF2_ITERATIONS);
     return { isValid: true, needsMigration: true, newRecord };
   }
 
   return { isValid: false, needsMigration: false };
+};
+
+/**
+ * Validates PIN policy:
+ * - Admin/Manager: exactly 6 digits for new accounts and PIN updates.
+ * - Cashier/Staff: 4 to 6 digits.
+ * - Blocks default '0000'.
+ */
+export const validatePinPolicy = (pin, role) => {
+  if (typeof pin !== 'string' || !/^\d+$/.test(pin)) {
+    return { valid: false, error: 'Mã PIN chỉ được chứa các chữ số' };
+  }
+  if (pin === '0000') {
+    return { valid: false, error: 'Không thể sử dụng mã PIN mặc định 0000' };
+  }
+  const isPrivileged = role === 'admin' || role === 'manager';
+  if (isPrivileged) {
+    if (pin.length !== 6) {
+      return { valid: false, error: 'Mã PIN cho tài khoản Quản trị / Quản lý phải gồm đúng 6 chữ số' };
+    }
+  } else {
+    if (pin.length < 4 || pin.length > 6) {
+      return { valid: false, error: 'Mã PIN cho nhân viên phải gồm từ 4 đến 6 chữ số' };
+    }
+  }
+  return { valid: true };
 };
 
 export const calculateLockoutDuration = (failedAttempts) => {

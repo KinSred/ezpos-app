@@ -5,12 +5,15 @@ import {
   legacyHashPin,
   createSecurePinRecord,
   verifyAndMigrateUserPin,
+  derivePinPbkdf2,
   checkUserLockout,
   calculateLockoutDuration,
   getFailedLoginUpdate,
   getSuccessfulLoginUpdate,
   getAdminUnlockUpdate,
-  CURRENT_PIN_HASH_VERSION
+  validatePinPolicy,
+  CURRENT_PIN_HASH_VERSION,
+  CURRENT_PBKDF2_ITERATIONS
 } from '../src/utils/security.js';
 
 // Hardcoded historical known vectors (independent from generator functions)
@@ -48,6 +51,7 @@ test('verifyAndMigrateUserPin verifies and migrates hardcoded historical v1 fixt
   assert.equal(result.needsMigration, true);
   assert.ok(result.newRecord);
   assert.equal(result.newRecord.pinHashVersion, CURRENT_PIN_HASH_VERSION);
+  assert.equal(result.newRecord.pinIterations, CURRENT_PBKDF2_ITERATIONS);
 
   // Wrong PIN must fail and NOT migrate
   const wrongResult = await verifyAndMigrateUserPin(user, '9999');
@@ -63,6 +67,7 @@ test('verifyAndMigrateUserPin verifies and migrates hardcoded commit 2181abc fix
   assert.equal(result.needsMigration, true);
   assert.ok(result.newRecord);
   assert.equal(result.newRecord.pinHashVersion, CURRENT_PIN_HASH_VERSION);
+  assert.equal(result.newRecord.pinIterations, CURRENT_PBKDF2_ITERATIONS);
 
   const wrongResult = await verifyAndMigrateUserPin(user, '0000');
   assert.equal(wrongResult.isValid, false);
@@ -82,13 +87,13 @@ test('verifyAndMigrateUserPin verifies and migrates hardcoded 2024 fallback fixt
   assert.equal(wrongResult.needsMigration, false);
 });
 
-test('createSecurePinRecord creates PBKDF2 record with random salt and version 3', async () => {
+test('createSecurePinRecord creates PBKDF2 record with random salt, version 3, and 600,000 iterations', async () => {
   const record1 = await createSecurePinRecord('1234');
   const record2 = await createSecurePinRecord('1234');
 
   assert.equal(record1.pinHashVersion, CURRENT_PIN_HASH_VERSION);
   assert.equal(record1.pinAlgorithm, 'PBKDF2-HMAC-SHA-256');
-  assert.equal(record1.pinIterations, 100000);
+  assert.equal(record1.pinIterations, CURRENT_PBKDF2_ITERATIONS);
   assert.match(record1.pinHash, /^[0-9a-f]{64}$/);
   assert.match(record1.pinSalt, /^[0-9a-f]{32}$/);
 
@@ -98,7 +103,7 @@ test('createSecurePinRecord creates PBKDF2 record with random salt and version 3
 });
 
 test('verifyAndMigrateUserPin verifies modern PBKDF2 PIN correctly without migration', async () => {
-  const record = await createSecurePinRecord('5678');
+  const record = await createSecurePinRecord('5678', CURRENT_PBKDF2_ITERATIONS);
   const user = {
     id: 1,
     username: 'cashier',
@@ -112,6 +117,52 @@ test('verifyAndMigrateUserPin verifies modern PBKDF2 PIN correctly without migra
   const invalidResult = await verifyAndMigrateUserPin(user, '0000');
   assert.equal(invalidResult.isValid, false);
   assert.equal(invalidResult.needsMigration, false);
+});
+
+test('verifyAndMigrateUserPin opportunistically upgrades older v3 100k records to 600k iterations', async () => {
+  const oldSalt = '0123456789abcdef0123456789abcdef';
+  const oldHash = await derivePinPbkdf2('1234', oldSalt, 100000);
+  const olderUser = {
+    id: 5,
+    username: 'admin',
+    pinHash: oldHash,
+    pinSalt: oldSalt,
+    pinIterations: 100000,
+    pinHashVersion: 3
+  };
+
+  // Login with correct PIN verifies against 100k, then marks for opportunistic rehash to 600k
+  const result = await verifyAndMigrateUserPin(olderUser, '1234');
+  assert.equal(result.isValid, true);
+  assert.equal(result.needsMigration, true);
+  assert.ok(result.newRecord);
+  assert.equal(result.newRecord.pinIterations, CURRENT_PBKDF2_ITERATIONS);
+  assert.equal(result.newRecord.pinHashVersion, 3);
+  assert.notEqual(result.newRecord.pinSalt, oldSalt);
+});
+
+test('validatePinPolicy enforces 6 digits for Admin/Manager and 4-6 digits for staff', () => {
+  // Admin / Manager must be 6 digits
+  assert.equal(validatePinPolicy('123456', 'admin').valid, true);
+  assert.equal(validatePinPolicy('987654', 'manager').valid, true);
+  assert.equal(validatePinPolicy('1234', 'admin').valid, false);
+  assert.equal(validatePinPolicy('12345', 'admin').valid, false);
+  assert.equal(validatePinPolicy('1234567', 'admin').valid, false);
+
+  // Cashier / Staff allows 4 to 6 digits
+  assert.equal(validatePinPolicy('1234', 'cashier').valid, true);
+  assert.equal(validatePinPolicy('12345', 'cashier').valid, true);
+  assert.equal(validatePinPolicy('123456', 'cashier').valid, true);
+  assert.equal(validatePinPolicy('123', 'cashier').valid, false);
+  assert.equal(validatePinPolicy('1234567', 'cashier').valid, false);
+
+  // Default '0000' is universally rejected
+  assert.equal(validatePinPolicy('0000', 'cashier').valid, false);
+  assert.equal(validatePinPolicy('0000', 'admin').valid, false);
+
+  // Non-digits are rejected
+  assert.equal(validatePinPolicy('123a', 'cashier').valid, false);
+  assert.equal(validatePinPolicy('abcd', 'cashier').valid, false);
 });
 
 test('brute-force lockout progression and cooldown calculation', () => {

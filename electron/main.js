@@ -7,7 +7,12 @@ import { execFile } from 'node:child_process';
 import { Socket } from 'node:net';
 import ptp from 'pdf-to-printer';
 import pkg from 'electron-updater';
-import { isValidPrinterIp, isValidPrinterPort, isValidPrintBuffer } from '../src/utils/printerValidation.js';
+import {
+  isValidPrinterIp,
+  isValidPrinterPort,
+  isValidPrintBuffer,
+  authorizePrinterDestination
+} from '../src/utils/printerValidation.js';
 const { autoUpdater } = pkg;
 
 const __filename = fileURLToPath(import.meta.url);
@@ -210,25 +215,29 @@ ipcMain.handle('print-receipt', async (event) => {
   }
 });
 
-const registeredPrinterDestinations = new Set();
+const trustedPrinters = new Map();
 
-ipcMain.handle('register-printer-destinations', async (event, destinations = []) => {
+ipcMain.handle('set-printer-config', async (event, printerConfigs = []) => {
   if (!validateIpcSender(event)) return { success: false, error: 'Unauthorized IPC sender' };
-  if (!Array.isArray(destinations)) return { success: false, error: 'Invalid destinations format' };
+  if (!Array.isArray(printerConfigs)) return { success: false, error: 'Invalid printerConfigs format' };
 
-  for (const item of destinations) {
-    if (typeof item?.ip === 'string') {
+  trustedPrinters.clear();
+  for (const item of printerConfigs) {
+    if (item && item.id !== undefined && item.id !== null) {
+      const idKey = String(item.id).trim();
       const ipVal = isValidPrinterIp(item.ip);
-      if (ipVal.valid) {
-        const portVal = isValidPrinterPort(item.port || 9100);
-        if (portVal.valid) {
-          registeredPrinterDestinations.add(`${ipVal.ip}:${portVal.port}`);
-          registeredPrinterDestinations.add(ipVal.ip);
-        }
+      const portVal = isValidPrinterPort(item.port || 9100);
+      if (ipVal.valid && portVal.valid) {
+        trustedPrinters.set(idKey, {
+          id: idKey,
+          ip: ipVal.ip,
+          port: portVal.port,
+          name: item.name || 'Printer'
+        });
       }
     }
   }
-  return { success: true, registeredCount: registeredPrinterDestinations.size };
+  return { success: true, count: trustedPrinters.size };
 });
 
 // --- IPC Handler for Raw ESC/POS via TCP/IP ---
@@ -237,27 +246,17 @@ ipcMain.handle('print-raw-tcp', async (event, payload = {}) => {
     return { success: false, error: 'Unauthorized IPC sender' };
   }
 
-  const { ip, port = 9100, bufferData } = payload || {};
+  const { printerId, ip, port, bufferData } = payload || {};
 
-  const ipValidation = isValidPrinterIp(ip);
-  if (!ipValidation.valid) {
-    return { success: false, error: ipValidation.error };
-  }
+  // Authorize destination against trusted main-process configuration
+  const auth = authorizePrinterDestination({
+    printerId,
+    requestedDestination: (ip || port) ? { ip, port } : null,
+    registeredPrintersMap: trustedPrinters
+  });
 
-  const portValidation = isValidPrinterPort(port);
-  if (!portValidation.valid) {
-    return { success: false, error: portValidation.error };
-  }
-
-  // If printer destinations have been registered, strictly enforce allowlist matching
-  if (registeredPrinterDestinations.size > 0) {
-    const keyWithPort = `${ipValidation.ip}:${portValidation.port}`;
-    if (!registeredPrinterDestinations.has(keyWithPort) && !registeredPrinterDestinations.has(ipValidation.ip)) {
-      return {
-        success: false,
-        error: `Địa chỉ máy in "${ipValidation.ip}:${portValidation.port}" chưa được cấu hình hoặc không nằm trong danh sách máy in cho phép.`
-      };
-    }
+  if (!auth.authorized) {
+    return { success: false, error: auth.error };
   }
 
   const bufferValidation = isValidPrintBuffer(bufferData, 2 * 1024 * 1024);
@@ -268,6 +267,7 @@ ipcMain.handle('print-raw-tcp', async (event, payload = {}) => {
   // Buffer ESC/POS đã được encoder ở renderer tạo đúng encoding. Gửi nguyên byte để
   // không phá các lệnh điều khiển hoặc dữ liệu ảnh raster bằng một vòng UTF-8/CP1258.
   const rawBuffer = Buffer.from(bufferData);
+  const { target } = auth;
 
   return new Promise((resolve) => {
     const client = new Socket();
@@ -292,7 +292,7 @@ ipcMain.handle('print-raw-tcp', async (event, payload = {}) => {
       finish({ success: false, error: 'Connection timeout' });
     });
 
-    client.connect(portValidation.port, ipValidation.ip, () => {
+    client.connect(target.port, target.ip, () => {
       client.end(rawBuffer, () => finish({ success: true }));
     });
   });

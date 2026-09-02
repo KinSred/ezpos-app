@@ -57,6 +57,17 @@ class PrintQueueManager {
     return jobId;
   }
 
+  async syncPrintersToMain() {
+    if (typeof window !== 'undefined' && window.electronAPI?.setPrinterConfig) {
+      try {
+        const allPrinters = await db.printers.toArray();
+        await window.electronAPI.setPrinterConfig(allPrinters);
+      } catch (err) {
+        console.warn('Failed to sync printer config to main process:', err);
+      }
+    }
+  }
+
   /**
    * Xử lý hàng đợi (chạy ngầm)
    */
@@ -65,6 +76,7 @@ class PrintQueueManager {
     this.isProcessing = true;
 
     try {
+      await this.syncPrintersToMain();
       let nextJob = await db.printJobs.where('status').equals('pending').first();
       
       while (nextJob) {
