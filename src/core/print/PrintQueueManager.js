@@ -76,7 +76,6 @@ class PrintQueueManager {
     this.isProcessing = true;
 
     try {
-      await this.syncPrintersToMain();
       let nextJob = await db.printJobs.where('status').equals('pending').first();
       
       while (nextJob) {

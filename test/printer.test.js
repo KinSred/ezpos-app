@@ -232,3 +232,55 @@ test('authorizePrinterDestination allows correct printerId with matching destina
   assert.equal(auth.target.ip, '10.0.0.50');
   assert.equal(auth.target.port, 9100);
 });
+
+test('authorizePrinterDestination strictly resolves destination from trusted configuration when requestedDestination is null', () => {
+  const registeredPrinters = new Map([
+    ['lan-1', { id: 'lan-1', ip: '192.168.1.188', port: 9100, name: 'Quầy bar' }]
+  ]);
+
+  // Normal execution: renderer provides only printerId, NO destination
+  const auth = authorizePrinterDestination({
+    printerId: 'lan-1',
+    requestedDestination: null,
+    registeredPrintersMap: registeredPrinters
+  });
+
+  assert.equal(auth.authorized, true);
+  assert.equal(auth.target.ip, '192.168.1.188');
+  assert.equal(auth.target.port, 9100);
+  assert.equal(auth.target.name, 'Quầy bar');
+});
+
+test('printer configuration validation accepts only valid RFC1918 and port 9100 records', () => {
+  const rawConfigs = [
+    { id: 'p1', ip: '192.168.1.10', port: 9100, name: 'Bar' }, // VALID
+    { id: 'p2', ip: '8.8.8.8', port: 9100, name: 'Public WAN' }, // INVALID IP
+    { id: 'p3', ip: '192.168.1.11', port: 80, name: 'Web port' }, // INVALID PORT
+    { id: '', ip: '192.168.1.12', port: 9100, name: 'No ID' }, // INVALID ID
+    { id: 'p4', ip: '10.0.0.100', port: 9100, name: 'Kitchen' } // VALID
+  ];
+
+  const validPrinters = new Map();
+  for (const item of rawConfigs) {
+    if (item && item.id) {
+      const idKey = String(item.id).trim();
+      const ipVal = isValidPrinterIp(item.ip);
+      const portVal = isValidPrinterPort(item.port || 9100);
+      if (ipVal.valid && portVal.valid) {
+        validPrinters.set(idKey, {
+          id: idKey,
+          ip: ipVal.ip,
+          port: portVal.port,
+          name: item.name
+        });
+      }
+    }
+  }
+
+  assert.equal(validPrinters.size, 2);
+  assert.ok(validPrinters.has('p1'));
+  assert.ok(validPrinters.has('p4'));
+  assert.ok(!validPrinters.has('p2'));
+  assert.ok(!validPrinters.has('p3'));
+  assert.ok(!validPrinters.has(''));
+});

@@ -51,8 +51,6 @@ export class EscPosLanAdapter extends PrintAdapter {
         // Gửi lệnh in với printerId ủy quyền (Electron main process sẽ tra cứu cấu hình đã lưu)
         const result = await window.electronAPI.printRawTcp({
           printerId: this.printer.id,
-          ip: this.printer.ip,
-          port: this.printer.port || 9100,
           bufferData: Array.from(buffer)
         });
         return result;
@@ -71,8 +69,6 @@ export class EscPosLanAdapter extends PrintAdapter {
         const buffer = new Uint8Array([0x1B, 0x70, 0x00, 0x32, 0x32]);
         const result = await window.electronAPI.printRawTcp({
           printerId: this.printer.id,
-          ip: this.printer.ip,
-          port: this.printer.port || 9100,
           bufferData: Array.from(buffer)
         });
         return result;

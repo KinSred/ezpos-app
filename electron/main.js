@@ -217,26 +217,67 @@ ipcMain.handle('print-receipt', async (event) => {
 
 const trustedPrinters = new Map();
 
+const getPrintersConfigPath = () => path.join(app.getPath('userData'), 'trusted-printers.json');
+
+const loadTrustedPrintersFromDisk = async () => {
+  try {
+    const configPath = getPrintersConfigPath();
+    const data = await fs.readFile(configPath, 'utf8');
+    const parsed = JSON.parse(data);
+    if (Array.isArray(parsed)) {
+      trustedPrinters.clear();
+      for (const item of parsed) {
+        if (item && item.id !== undefined && item.id !== null) {
+          const idKey = String(item.id).trim();
+          const ipVal = isValidPrinterIp(item.ip);
+          const portVal = isValidPrinterPort(item.port || 9100);
+          if (ipVal.valid && portVal.valid) {
+            trustedPrinters.set(idKey, {
+              id: idKey,
+              ip: ipVal.ip,
+              port: portVal.port,
+              name: item.name || 'Printer'
+            });
+          }
+        }
+      }
+    }
+  } catch {
+    // Fresh install or unconfigured
+  }
+};
+
 ipcMain.handle('set-printer-config', async (event, printerConfigs = []) => {
   if (!validateIpcSender(event)) return { success: false, error: 'Unauthorized IPC sender' };
   if (!Array.isArray(printerConfigs)) return { success: false, error: 'Invalid printerConfigs format' };
 
   trustedPrinters.clear();
+  const validList = [];
   for (const item of printerConfigs) {
     if (item && item.id !== undefined && item.id !== null) {
       const idKey = String(item.id).trim();
       const ipVal = isValidPrinterIp(item.ip);
       const portVal = isValidPrinterPort(item.port || 9100);
       if (ipVal.valid && portVal.valid) {
-        trustedPrinters.set(idKey, {
+        const record = {
           id: idKey,
           ip: ipVal.ip,
           port: portVal.port,
           name: item.name || 'Printer'
-        });
+        };
+        trustedPrinters.set(idKey, record);
+        validList.push(record);
       }
     }
   }
+
+  try {
+    const configPath = getPrintersConfigPath();
+    await fs.writeFile(configPath, JSON.stringify(validList, null, 2), 'utf8');
+  } catch (err) {
+    console.warn('Failed to persist trusted printers to disk:', err);
+  }
+
   return { success: true, count: trustedPrinters.size };
 });
 
@@ -246,12 +287,21 @@ ipcMain.handle('print-raw-tcp', async (event, payload = {}) => {
     return { success: false, error: 'Unauthorized IPC sender' };
   }
 
-  const { printerId, ip, port, bufferData } = payload || {};
+  // Reject execution attempts that try to inject destination IP or port at print time
+  if (payload?.ip !== undefined || payload?.port !== undefined) {
+    console.warn('Blocked print-raw-tcp execution attempt specifying destination IP/port');
+    return {
+      success: false,
+      error: 'Lệnh in không được phép tự chỉ định IP hoặc cổng. Đích in bắt buộc phải được tra cứu từ cấu hình máy in đã ủy quyền của hệ thống.'
+    };
+  }
+
+  const { printerId, bufferData } = payload || {};
 
   // Authorize destination against trusted main-process configuration
   const auth = authorizePrinterDestination({
     printerId,
-    requestedDestination: (ip || port) ? { ip, port } : null,
+    requestedDestination: null,
     registeredPrintersMap: trustedPrinters
   });
 
@@ -429,7 +479,8 @@ if (isDev) {
   app.commandLine.appendSwitch('ignore-certificate-errors');
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await loadTrustedPrintersFromDisk();
   createWindow();
 
   app.on('activate', () => {
