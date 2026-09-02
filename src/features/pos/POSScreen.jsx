@@ -516,8 +516,8 @@ export default function POSScreen({ isActive = true }) {
     // Apply manual custom discount if set
     if (item.customDiscount !== undefined && item.customDiscount > 0) {
       basePrice = Math.max(0, basePrice - item.customDiscount);
-    } else if (item.quantityDiscounts && item.quantityDiscounts.length > 0) {
-      // Apply quantity discount if we are selling the base unit
+    } else if (item.customPrice === undefined && item.quantityDiscounts && item.quantityDiscounts.length > 0) {
+      // Apply quantity discount if we are selling the base unit and NO custom price is set
       const qty = parseFloat(item.qty) || 0;
       const sortedTiers = [...item.quantityDiscounts].sort((a, b) => b.minQty - a.minQty);
       const matchingTier = sortedTiers.find(tier => qty >= tier.minQty);
@@ -661,7 +661,7 @@ export default function POSScreen({ isActive = true }) {
 
           const customDiscount = item.customDiscount || 0;
           let quantityDiscount = 0;
-          if (!customDiscount && item.quantityDiscounts && item.quantityDiscounts.length > 0) {
+          if (item.customPrice === undefined && !customDiscount && item.quantityDiscounts && item.quantityDiscounts.length > 0) {
             const qty = parseFloat(item.qty) || 0;
             const sortedTiers = [...item.quantityDiscounts].sort((a, b) => b.minQty - a.minQty);
             const matchingTier = sortedTiers.find(tier => qty >= tier.minQty);

@@ -32,6 +32,7 @@ export default function CheckoutConfirmationModal({
   totalTaxAmount,
   onRemoveItem,
   onUpdateCustomPrice,
+  onUpdateCustomDiscount,
   showShortcuts,
   pointsEnabled,
   pointsRedeemRatio,
