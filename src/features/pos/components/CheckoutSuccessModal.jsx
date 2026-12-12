@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { CheckCircle2, Printer, PlusCircle, X } from 'lucide-react';
+import { CheckCircle2, Printer, PlusCircle } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 export default function CheckoutSuccessModal({ order, onClose, onPrint }) {

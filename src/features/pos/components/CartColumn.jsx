@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShoppingCart, Trash2, Plus, Minus, X, PackageOpen, Package, Receipt, Gift, CheckSquare, Edit2, Command, CornerDownLeft } from 'lucide-react';
+import { ShoppingCart, Trash2, Plus, Minus, X, PackageOpen, Package, Receipt, Gift, CheckSquare, Command, CornerDownLeft } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { hasCustomPrice } from '../../../utils/order';
 
@@ -65,10 +65,6 @@ export default function CartColumn({
   };
 
 
-
-  const handleToggleAllWholesale = () => {
-    // Wholesale toggle removed
-  };
 
   return (
     <div className="flex flex-col h-full bg-transparent relative transition-colors duration-500">

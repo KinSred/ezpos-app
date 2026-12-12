@@ -1,92 +1,60 @@
-# EZPOS - Phần mềm Quản lý Bán hàng & Kho Hàng Hiện Đại
+# EZPOS
 
-![EZPOS Preview](https://img.shields.io/badge/EZPOS-Point_of_Sale-blue) ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react) ![Electron](https://img.shields.io/badge/Electron-Desktop-47848F?logo=electron) ![TailwindCSS](https://img.shields.io/badge/Tailwind-CSS-38B2AC?logo=tailwind-css)
+**Bán hàng, theo dõi tồn kho và quản lý công nợ cho cửa hàng bán lẻ.**
 
-**EZPOS** là một ứng dụng phần mềm quản lý bán hàng (POS - Point of Sale) đa nền tảng (Windows, macOS) được phát triển dựa trên các công nghệ web hiện đại. Ứng dụng được thiết kế tối ưu cho trải nghiệm mượt mà, tốc độ phản hồi cực nhanh (offline-first) với cơ sở dữ liệu nội bộ.
+Thu ngân có thể giữ nhiều giỏ hàng cùng lúc, quét mã vạch và nhận tiền mặt hoặc chuyển khoản. Chủ cửa hàng có thể xem lại hóa đơn, đối chiếu tiền cuối ca và kiểm tra lượng hàng còn lại trên cùng một máy.
 
----
+[Tải bản cài đặt](https://github.com/KinSred/ezpos-app/releases/latest) · [Lịch sử phát hành](RELEASES.md) · [Đánh giá và ưu tiên phát triển](docs/review.md) · [Báo lỗi](https://github.com/KinSred/ezpos-app/issues)
 
-## 🌟 Các Tính Năng Nổi Bật (Features)
+## Dùng thử tại quầy
 
-### 1. Bán Hàng & Thanh Toán (POS)
-- Giao diện bán hàng trực quan, hỗ trợ mở nhiều đơn hàng (tab) cùng lúc.
-- Hỗ trợ **quét mã vạch** để thêm sản phẩm cực nhanh.
-- Đa dạng hình thức thanh toán: Tiền mặt, **Quét mã VietQR**, Ghi nợ, hoặc **Thanh toán kết hợp**.
-- Hỗ trợ tích hợp **SePay** giúp nhận thông báo tự động khi khách chuyển khoản thành công.
-- Tự động in hóa đơn (silent print) nhanh chóng, tuỳ chỉnh mẫu in linh hoạt.
+Chọn tệp **.exe cho Windows** hoặc **.dmg cho macOS** trong mục Assets của bản phát hành. Mã trên nhánh `main` có thể chứa thay đổi chưa có trong bộ cài.
 
-### 2. Quản Lý Kho Hàng (Inventory)
-- Quản lý danh sách sản phẩm, tồn kho, giá vốn, giá bán.
-- Cảnh báo tồn kho thấp.
-- Quản lý danh mục (Categories), lô hàng (Batches), và theo dõi biến động kho.
-- Hỗ trợ xuất/nhập dữ liệu sản phẩm từ file Excel/CSV.
+Trên máy thử với dữ liệu trống, mở ca nếu ứng dụng yêu cầu. Dùng tài khoản có quyền xem kho và báo cáo.
 
-### 3. Quản Lý Khách Hàng & Công Nợ
-- Theo dõi thông tin khách hàng, số điện thoại, điểm tích lũy.
-- Ghi nhận và theo dõi **Công nợ (Debt)**, thanh toán một phần hoặc toàn bộ.
-- Tính năng **Giá riêng (Special Prices)** cho từng khách hàng thân thiết.
-- Tự động tích điểm, đổi điểm thưởng khi mua hàng.
+1. Trong **Kho Hàng**, tạo sản phẩm “Cà phê” với giá bán lẻ 25.000 đồng và tồn đầu 10 gói.
+2. Vào **Bán Lẻ**, thêm 2 gói vào giỏ. Giữ nguyên giá bán lẻ, không áp dụng giảm giá hay phụ phí. Thanh toán bằng 50.000 đồng tiền mặt.
+3. Mở **Báo Cáo** để tìm hóa đơn 50.000 đồng. Quay lại **Kho Hàng** và kiểm tra còn 8 gói.
 
-### 4. Quản Lý Nhân Viên & Ca Làm Việc (Shifts)
-- Phân quyền (Admin, Manager, Staff).
-- Yêu cầu Mở ca / Kết ca làm việc đối với nhân viên thu ngân.
-- Báo cáo chênh lệch tiền mặt cuối ca tự động.
+## Các công việc hằng ngày
 
-### 5. Báo Cáo & Thống Kê
-- Báo cáo doanh thu chi tiết theo ngày, tháng, hoặc khoảng thời gian tùy chọn.
-- Biểu đồ thống kê trực quan.
-- Thống kê phương thức thanh toán, công nợ, điểm tích lũy.
+| Khi cần | Mở | Thao tác |
+| --- | --- | --- |
+| Phục vụ khách tiếp theo trong lúc chờ thanh toán | Bán Lẻ | Giữ giỏ hiện tại và mở đơn khác |
+| Nhận hàng từ nhà cung cấp | Kho Hàng | Nhập hàng, kiểm tra giá vốn và in tem mã vạch |
+| Theo dõi khách mua chịu | Công Nợ | Xem lịch sử giao dịch, ghi nhận số tiền đã trả và kiểm tra dư nợ |
+| Đối chiếu cuối ca | Báo Cáo | Xem hóa đơn, hàng trả lại và doanh thu theo phương thức thanh toán |
 
----
+## Dữ liệu và thiết bị
 
-## 🛠️ Công Nghệ Sử Dụng (Tech Stack)
+EZPOS lưu dữ liệu nghiệp vụ trong IndexedDB trên thiết bị. Bản web và ứng dụng desktop có vùng lưu trữ riêng. Đừng mặc định rằng dữ liệu sẽ xuất hiện trên máy khác khi cài lại ứng dụng.
 
-- **Frontend:** React 18, Vite, Tailwind CSS, Framer Motion (Animations), Lucide React (Icons).
-- **Backend/Desktop:** Electron (Đóng gói ứng dụng Desktop cho Windows & macOS).
-- **Database:** Dexie.js (IndexedDB) cho khả năng lưu trữ offline-first tốc độ cao, không cần mạng.
-- **Hardware Integration:** Hỗ trợ giao tiếp máy in bill (Thermal Printer) trực tiếp.
+- **Trước khi đổi máy**, vào **Cài Đặt → Sao lưu thủ công (JSON)**. Lưu một bản ngoài máy bán hàng và giới hạn người có thể đọc tệp vì tệp chứa dữ liệu cửa hàng.
+- **Khôi phục sẽ thay thế dữ liệu hiện tại.** Hãy sao lưu máy đích trước. Thử trên máy riêng và đối chiếu số hóa đơn, tồn kho và dư nợ trước khi chuyển quầy.
+- **Thanh toán và in ấn** cần được thử với cấu hình thực tế. Các dịch vụ trực tuyến như SePay cần kết nối mạng. Khi hiển thị mã VietQR, hãy kiểm tra tiền đã vào tài khoản trước khi giao hàng.
 
----
+## Phát triển
 
-## 🚀 Hướng Dẫn Cài Đặt & Khởi Chạy (Getting Started)
+Dự án dùng React 19, Vite 8, Tailwind CSS 4, Dexie và Electron. Dùng Node.js 24 và npm để chạy cùng môi trường với CI.
 
-### Yêu cầu hệ thống:
-- Node.js (khuyến nghị bản LTS)
-- NPM hoặc Yarn
-
-### 1. Cài đặt các gói phụ thuộc (Install Dependencies)
-```bash
-npm install
-```
-
-### 2. Chạy môi trường phát triển (Development)
-Chạy ứng dụng dưới dạng web:
-```bash
+~~~sh
+git clone https://github.com/KinSred/ezpos-app.git
+cd ezpos-app
+npm ci
 npm run dev
-```
+~~~
 
-Chạy ứng dụng dưới dạng Desktop (Electron):
-```bash
-npm run electron:start
-```
+Mở địa chỉ HTTPS do Vite hiển thị. Máy chủ phát triển lắng nghe trên mạng nội bộ và sử dụng chứng chỉ tự ký. Chỉ dùng dữ liệu mẫu trên mạng tin cậy.
 
-### 3. Đóng gói ứng dụng (Build & Release)
-Đóng gói cho macOS (`.dmg` / `.zip`):
-```bash
-npm run electron:build:mac
-```
+| Lệnh | Mục đích |
+| --- | --- |
+| npm run electron:start | Khởi động cả Vite và Electron. Dừng phiên dev trước để trống cổng 5173 |
+| npm run lint -- --deny-warnings | Kiểm tra mã bằng Oxlint |
+| npm test | Chạy bộ kiểm thử Node.js |
+| npm run build | Tạo bản web trong thư mục dist |
+| npm run electron:build:win | Đóng gói trên Windows vào thư mục release |
+| npm run electron:build:mac | Đóng gói trên macOS vào thư mục release |
 
-Đóng gói cho Windows (`.exe`):
-```bash
-npm run electron:build:win
-```
-*Các bản cài đặt sau khi đóng gói sẽ nằm trong thư mục `release/`.*
+Bắt đầu từ [App.jsx](src/App.jsx) để xem điều hướng, [features](src/features) để tìm màn hình và [db.js](src/db.js) để xem cấu trúc dữ liệu. Hai luồng cần đối chiếu khi thay đổi nghiệp vụ là [thanh toán](src/services/checkoutService.js) và [hoàn hàng](src/services/refundService.js). Xem thêm [in hóa đơn](src/core/print), [sao lưu](src/utils/backup.js) và [kiểm thử](test).
 
----
-
-## 💡 Ghi chú
-- Ứng dụng được thiết kế theo hướng lưu trữ dữ liệu hoàn toàn ở máy người dùng (Local/IndexedDB) nhằm đảm bảo sự riêng tư và tốc độ tối đa cho các cửa hàng bán lẻ.
-- Nên kết nối máy in hóa đơn (khổ 80mm hoặc 58mm) và đặt làm máy in mặc định để tính năng In hóa đơn hoạt động tốt nhất.
-
----
-*Phát triển bởi đội ngũ EZ Manager. Cảm ơn bạn đã sử dụng!*
+Khi báo lỗi, ghi phiên bản, hệ điều hành, các bước tái hiện, kết quả mong đợi và kết quả thực tế. Hãy che thông tin khách hàng và không đính kèm bản sao lưu thật trên GitHub.

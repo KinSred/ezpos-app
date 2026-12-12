@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { db } from '../db';
 
 import {
@@ -10,9 +10,7 @@ import {
   getAdminUnlockUpdate
 } from '../utils/security';
 
-const AuthContext = createContext();
-
-export const useAuth = () => useContext(AuthContext);
+import { AuthContext } from './AuthContext.js';
 
 const getLocalDateKey = (date = new Date()) => {
   const year = date.getFullYear();

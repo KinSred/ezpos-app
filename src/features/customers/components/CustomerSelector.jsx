@@ -79,7 +79,7 @@ export default function CustomerSelector({ customer, setCustomer, isCredit }) {
       setShowRegisterForm(false);
       setNewCustomerName('');
       toast.success(`Đã thêm khách hàng ${newCust.name}!`);
-    } catch (e) {
+    } catch {
       toast.error("Lỗi khi đăng ký thành viên.");
     }
   };

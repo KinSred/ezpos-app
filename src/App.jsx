@@ -7,7 +7,7 @@ import CustomersScreen from './features/customers/CustomersScreen';
 import RemoteScanner from './features/settings/components/RemoteScanner';
 import PromotionsScreen from './features/promotions/PromotionsScreen';
 import StaffScreen from './features/staff/StaffScreen';
-import { ShoppingCart, Package, Settings, BarChart3, Users, Sun, Moon, Truck, Smartphone, Tag, UserCog, LogOut, Lock } from 'lucide-react';
+import { ShoppingCart, Package, Settings, BarChart3, Users, Sun, Moon, Smartphone, Tag, UserCog, LogOut, Lock } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
 import { db } from './db';
 import { restoreBackupData } from './utils/backup';

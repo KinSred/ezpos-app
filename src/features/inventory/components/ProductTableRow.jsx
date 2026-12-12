@@ -190,7 +190,7 @@ export default function ProductTableRow({
     });
   };
 
-  const handleAddUnit = (prod, type) => {
+  const handleAddUnit = (prod, _type) => {
     setProductToEdit(prod);
   };
 

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../../db';
-import { Users, Search, DollarSign, History, Trash2, Edit2, Plus, X, Truck } from 'lucide-react';
+import { Trash2, Edit2, Plus, X, Truck } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
 

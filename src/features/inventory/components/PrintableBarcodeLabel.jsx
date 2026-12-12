@@ -8,10 +8,6 @@ export default function PrintableBarcodeLabel({ data }) {
   const { product, quantity } = data;
   const labels = Array.from({ length: quantity });
 
-  const formatPrice = (price) => {
-    return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(price);
-  };
-
   return createPortal(
     <div className="print-only bg-white text-black py-2">
       {labels.map((_, idx) => (

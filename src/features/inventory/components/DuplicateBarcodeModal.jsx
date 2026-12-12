@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Layers, X, CornerDownLeft } from 'lucide-react';
+import { Layers, X } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 export default function DuplicateBarcodeModal({ products, onSelect, onClose, onAddNew }) {

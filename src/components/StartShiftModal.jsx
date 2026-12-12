@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Play, DollarSign } from 'lucide-react';
+import { Play } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export default function StartShiftModal({ isOpen }) {

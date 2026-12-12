@@ -1,3 +1,4 @@
+import { backupFilename } from '../../utils/backupFilename';
 import React, { useState, useEffect, useRef } from 'react';
 import { db } from '../../db';
 import { Settings, Save, CreditCard, User, Download, Upload, Cloud, ShieldAlert, Key, Copy, Check, Receipt, ChevronDown, DownloadCloud, RefreshCw, Info, Keyboard, Command, ArrowLeft, ArrowRight, CornerDownLeft } from 'lucide-react';
@@ -220,14 +221,14 @@ export default function SettingsScreen() {
   const handleExport = async () => {
     try {
       const data = await generateBackupData();
-      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(data, null, 2));
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
       const downloadAnchor = document.createElement('a');
-      downloadAnchor.setAttribute("href", dataStr);
-      const dateStr = new Date().toISOString().slice(0, 10);
-      downloadAnchor.setAttribute("download", `pos_pro_backup_${dateStr}.json`);
+      downloadAnchor.setAttribute("href", url);
+      downloadAnchor.download = backupFilename(data.backupTime);
       document.body.appendChild(downloadAnchor);
       downloadAnchor.click();
       downloadAnchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
       toast.success("Đã xuất file sao lưu JSON thành công!");
     } catch (err) {
       console.error(err);

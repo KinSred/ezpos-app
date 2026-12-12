@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db';
-import { Package, Download, Upload, Trash2, Edit2, Search, AlertTriangle, Plus, X, PackagePlus, Printer } from 'lucide-react';
+import { Package, Download, Upload, Edit2, Search, AlertTriangle, Plus, X, PackagePlus } from 'lucide-react';
 import ProductTableRow from './components/ProductTableRow';
 import DeleteProductModal from './components/DeleteProductModal';
 import PrintLabelModal from './components/PrintLabelModal';

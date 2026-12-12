@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShoppingBag, Receipt, QrCode, Coins, CheckCircle2, X, AlertTriangle, CreditCard, Trash2, Edit2, Calendar, Command, ArrowLeft, ArrowRight, CornerDownLeft } from 'lucide-react';
+import { ShoppingBag, Receipt, QrCode, Coins, CheckCircle2, X, CreditCard, Trash2, Edit2, Calendar, Command, ArrowLeft, ArrowRight, CornerDownLeft } from 'lucide-react';
 import { db } from '../../../db';
 import toast from 'react-hot-toast';
 import { hasCustomPrice } from '../../../utils/order';
@@ -20,7 +20,6 @@ export default function CheckoutConfirmationModal({
   surcharge,
   setSurcharge,
   pointsUsed,
-  setPointsUsed,
   finalAmount,
   customer,
   setCustomer,

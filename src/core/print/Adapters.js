@@ -22,7 +22,7 @@ export class PrintAdapter {
    * @param {Object} receiptData 
    * @returns {Promise<{success: boolean, error?: string}>}
    */
-  async print(receiptData) {
+  async print(_receiptData) {
     throw new Error("Method not implemented");
   }
 
