@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs/promises';
@@ -138,6 +138,23 @@ function createWindow() {
     mainWindow = null;
   });
 }
+
+const ALLOWED_EXTERNAL_LEGAL_URLS = new Set([
+  'https://ezmanager.info.vn/vi/policies',
+  'https://ezmanager.info.vn/vi/terms',
+  'https://ezmanager.info.vn/vi/privacy',
+  'https://ezmanager.info.vn/vi/customer-rights',
+  'https://ezmanager.info.vn/vi/refund-policy'
+]);
+
+ipcMain.handle('open-external-legal', async (event, targetUrl) => {
+  if (!validateIpcSender(event)) return { success: false, error: 'Unauthorized IPC sender' };
+  if (typeof targetUrl !== 'string' || !ALLOWED_EXTERNAL_LEGAL_URLS.has(targetUrl)) {
+    return { success: false, error: 'Disallowed external URL' };
+  }
+  await shell.openExternal(targetUrl);
+  return { success: true };
+});
 
 // IPC Handler for Silent Printing using PDF Spooler (Bypass Driver Limits)
 ipcMain.handle('print-receipt', async (event) => {

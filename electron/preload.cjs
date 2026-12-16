@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setPrinterConfig: (configs) => ipcRenderer.invoke('set-printer-config', configs),
   registerPrinterDestinations: (destinations) => ipcRenderer.invoke('set-printer-config', destinations),
 
+  // Open allowlisted EzManager legal pages in the system browser
+  openExternalLegal: (url) => ipcRenderer.invoke('open-external-legal', url),
+
   // Auto Updater methods
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   downloadUpdate: () => ipcRenderer.invoke('download-update'),

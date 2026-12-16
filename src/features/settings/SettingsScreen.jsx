@@ -1,7 +1,7 @@
 import { backupFilename } from '../../utils/backupFilename';
 import React, { useState, useEffect, useRef } from 'react';
 import { db } from '../../db';
-import { Settings, Save, CreditCard, User, Download, Upload, Cloud, ShieldAlert, Key, Copy, Check, Receipt, ChevronDown, DownloadCloud, RefreshCw, Info, Keyboard, Command, ArrowLeft, ArrowRight, CornerDownLeft } from 'lucide-react';
+import { Settings, Save, CreditCard, User, Download, Upload, Cloud, ShieldAlert, Key, Copy, Check, Receipt, ChevronDown, DownloadCloud, RefreshCw, Info, Keyboard, Command, ArrowLeft, ArrowRight, CornerDownLeft, Scale, ExternalLink } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { generateBackupData, restoreBackupData, syncToCloud, fetchFromCloud } from '../../utils/backup';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -344,6 +344,13 @@ export default function SettingsScreen() {
   const handleInstallUpdate = () => {
     if (window.electronAPI?.installUpdate) {
       window.electronAPI.installUpdate();
+    }
+  };
+
+  const handleOpenLegalLink = (e, url) => {
+    if (window.electronAPI?.openExternalLegal) {
+      e.preventDefault();
+      window.electronAPI.openExternalLegal(url);
     }
   };
 
@@ -967,6 +974,64 @@ export default function SettingsScreen() {
                   <span>Lỗi kiểm tra cập nhật: {updateError}</span>
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* Mục Pháp Lý & Quyền Riêng Tư */}
+          <div className="glass-card rounded-3xl p-6 border border-slate-200/40 dark:border-slate-800/40 shadow-sm flex flex-col gap-4 transition-colors duration-200">
+            <div>
+              <h2 className="text-lg font-extrabold text-slate-850 dark:text-white mb-1 flex items-center gap-2">
+                <Scale className="text-sky-600 dark:text-cyan-400" size={20} />
+                Pháp Lý &amp; Quyền Riêng Tư
+              </h2>
+              <p className="text-xs text-slate-400 dark:text-slate-550">
+                HỘ KINH DOANH CÔNG NGHỆ EZ MANAGER · EzManager Việt Nam · Chính sách phiên bản <strong className="text-sky-600 dark:text-sky-400">2026.5</strong> (hiệu lực 16/12/2026)
+              </p>
+            </div>
+
+            <div className="glass-panel rounded-2xl p-4 border border-white/10 text-xs text-slate-600 dark:text-slate-300 leading-relaxed space-y-2">
+              <p>
+                EzPOS là phần mềm bán hàng offline miễn phí. Dữ liệu bán hàng, tồn kho và công nợ được lưu mặc định cục bộ trên thiết bị này; bạn chủ động quản lý tệp sao lưu JSON và quyền truy cập máy tính.
+              </p>
+              <p className="text-slate-500 dark:text-slate-400">
+                Lưu ý: Tính năng đồng bộ đám mây ẩn danh (KVDB) ở cột bên trái hoàn toàn là tùy chọn do người dùng tự bật, loại bỏ PIN/API key nhưng dữ liệu đơn hàng và khách hàng không được mã hóa đầu cuối.
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Hỗ trợ trực tiếp: <strong>tribao.dev@gmail.com</strong> · Zalo/SĐT: <strong>0833 745 633</strong> (xác nhận tiếp nhận trong 01 ngày làm việc).
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <a
+                href="https://ezmanager.info.vn/vi/policies"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => handleOpenLegalLink(e, 'https://ezmanager.info.vn/vi/policies')}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 glass-button text-sky-600 dark:text-sky-400 font-bold rounded-xl text-xs border border-white/10 transition-all hover:border-sky-500/40"
+              >
+                Trung tâm pháp lý (v2026.5)
+                <ExternalLink size={13} />
+              </a>
+              <a
+                href="https://ezmanager.info.vn/vi/terms"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => handleOpenLegalLink(e, 'https://ezmanager.info.vn/vi/terms')}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 glass-button text-slate-700 dark:text-slate-200 font-bold rounded-xl text-xs border border-white/10 transition-all hover:border-sky-500/40"
+              >
+                Điều khoản dịch vụ
+                <ExternalLink size={13} />
+              </a>
+              <a
+                href="https://ezmanager.info.vn/vi/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => handleOpenLegalLink(e, 'https://ezmanager.info.vn/vi/privacy')}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 glass-button text-slate-700 dark:text-slate-200 font-bold rounded-xl text-xs border border-white/10 transition-all hover:border-sky-500/40"
+              >
+                Chính sách bảo mật
+                <ExternalLink size={13} />
+              </a>
             </div>
           </div>
 
